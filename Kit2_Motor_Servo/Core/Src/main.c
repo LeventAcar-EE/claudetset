@@ -56,6 +56,81 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+/* SERVO: 1000 ile 2000 arası değer alabiliyor*/
+/* TIM3 PA6, PA7 pinleriyle kontrol ediliyor  */
+#define Servo_Min_us  1000U //0 derece 
+#define Servo_Center_us  1500U //90 derece orta
+#define Servo_Max_us  2000U //180 derece
+#define Servo_Step_us  10U //Slewrate adım miktarı
+#define Servo_Period_ms  5U //Slew
+/* TT MOTOR: 0 ile 999 arası değer, maximum 500 alabilecek şekilde*/
+#define Motor_max  500U 
+
+/*******************STRUCTURE TANIMLARI*************************/
+
+/* motor durumlarına numara atar, tasarruflu bir kullanım*/
+typedef enum{
+  Motor_stop = 0U,
+  Motor_forward = 1U,
+  Motor_reverse = 2U
+} MotorState_t;
+
+typedef struct {
+  uint8_t steering_angle; // 0 -  180 derece
+  uint8_t gas; // 0-100% hız
+  uint8_t direction; // motorstate_t
+  uint8_t emergency_stop;  // 0-1 acil fren inaktif/aktif
+}DrivingState_t;
+
+// CAN bus acil durum uyarısı olacagı icin volatile
+volatile DrivingState_t myCar = {90U , 0U , Motor_stop, 0U};
+
+/*Slew-rate teknigi*/
+static void Smooth_Servo (uint8_t target_angle){ //target_angle: 0 - 180
+  static uint16_t current_servo_us = Servo_Center_us;
+
+  if (target_angle > 180U) {
+    target_angle = 180U;
+  }
+
+  uint32_t target_angle_us = Servo_Min_us + (((uint32_t)target_angle * (Servo_Max_us - Servo_Min_us))/180U);
+  // target_angle_us: target_angle'ın 1000-2000 e cevrilmiş hali
+
+  /*********************** mevcut acıyı günceller******************** */
+  if(current_servo_us < target_angle_us){
+    uint32_t diff = target_angle_us - current_servo_us;
+    if (diff > Servo_Step_us)
+    current_servo_us += Servo_Step_us;
+    else
+    current_servo_us += diff;
+
+  } else if (current_servo_us > target_angle_us){
+    uint32_t diff = current_servo_us - target_angle_us;
+    if(diff > Servo_Step_us)
+    current_servo_us -= Servo_Step_us;
+    else
+    current_servo_us -= diff;
+  }
+
+  TIM3->CCR1 = current_servo_us; //PA6 Sol servo
+  TIM3->CCR2 = current_servo_us; //PA7 Sağ
+}
+
+static void Motor_Set (MotorState_t dir, uint8_t speed_pct ){
+  // dir: direction of motor               speed: 0-100% speed
+
+  if (speed_pct >100U){
+    speed_pct =100U;
+  }
+
+  uint32_t gas_us = (((uint32_t)speed_pct * Motor_max) / 100U);
+
+  // Bit set reset. 0-15 : set ,  16-31: reset
+  /* In1 : PA */
+  /* BURADAN DEVAM EDECEKSİN BURADAN DEVAM EDECEKSİN BURADAN DEVAM EDECEKSİN*/
+}
+
 /* USER CODE END 0 */
 
 /**
