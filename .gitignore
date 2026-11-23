@@ -1,4 +1,3 @@
-
 Debug/
 Release/
 .metadata/
@@ -7,3 +6,4 @@ Release/
 *.bin
 *.elf
 *.hex
+.vscode/
