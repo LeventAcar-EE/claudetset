@@ -7,3 +7,5 @@ Release/
 *.elf
 *.hex
 .vscode/
+cmake-build-*/
+.idea/
