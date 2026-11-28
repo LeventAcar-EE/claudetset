@@ -1,0 +1,187 @@
+//
+// Created by Muhammed Enes Deger on 25.11.2026.
+//
+
+#include "st7735.h"
+
+#include <stdlib.h>
+#include <math.h>
+
+#include "spi.h"
+
+
+
+static void ST7735_Reset(void) //Clean start
+{
+	TFT_RST_GPIO_Port->BSRR = ((uint32_t)TFT_RST_Pin << 16U) ;
+	HAL_Delay(20);
+	TFT_RST_GPIO_Port->BSRR = (uint32_t)TFT_RST_Pin;
+	HAL_Delay(120);
+}
+
+static void ST7735_WriteCommand(uint8_t cmd)
+{
+	TFT_CS_GPIO_Port->BSRR = ((uint32_t)TFT_CS_Pin << 16U) ;
+	TFT_DC_GPIO_Port->BSRR = ((uint32_t)TFT_DC_Pin << 16U) ;
+
+	if (!(SPI1->CR1 & SPI_CR1_SPE))  SPI1->CR1 |= SPI_CR1_SPE;
+	while (!(SPI1->SR & SPI_SR_TXE));
+	*(volatile uint8_t *)&SPI1->DR = cmd;
+	while (!(SPI1->SR & SPI_SR_TXE));
+	while (SPI1->SR & SPI_SR_BSY);
+	(void)SPI1->DR;
+	(void)SPI1->SR;
+
+	TFT_CS_GPIO_Port->BSRR = (uint32_t)TFT_CS_Pin ;
+}
+
+static void ST7735_WriteData(uint8_t *buff, uint16_t buff_size)
+{
+	TFT_CS_GPIO_Port->BSRR = ((uint32_t)TFT_CS_Pin << 16U) ;
+	TFT_DC_GPIO_Port->BSRR = (uint32_t)TFT_DC_Pin ;
+	if (!(SPI1->CR1 & SPI_CR1_SPE))  SPI1->CR1 |= SPI_CR1_SPE;
+
+	for (uint16_t i = 0; i < buff_size; i++)
+	{
+
+		while (!(SPI1->SR & SPI_SR_TXE));
+		*(volatile uint8_t *)&SPI1->DR = buff[i];
+	}
+	while (!(SPI1->SR & SPI_SR_TXE));
+	while (SPI1->SR & SPI_SR_BSY);
+	(void)SPI1->DR;
+	(void)SPI1->SR;
+
+	TFT_CS_GPIO_Port->BSRR = (uint32_t)TFT_CS_Pin ;
+}
+
+void ST7735_Init(void)
+{
+	uint8_t color_mode = 0x05;
+	uint8_t mad_mode = 0xE0;
+
+	ST7735_Reset();
+	ST7735_WriteCommand(ST7735_SW_RESET);
+	HAL_Delay(150);
+	ST7735_WriteCommand(ST7735_SLP_OUT);
+	HAL_Delay(120);
+	ST7735_WriteCommand(ST7735_COLOR_MOD);
+	ST7735_WriteData(&color_mode, 1);
+	ST7735_WriteCommand(ST7735_MAD_CTL);
+	ST7735_WriteData(&mad_mode, 1);
+	ST7735_WriteCommand(ST7735_DISP_ON);
+
+	ST7735_Draw_Rect(ST7735_BLACK, 0, ST7735_WIDTH - 1, 0, ST7735_HEIGHT - 1);
+
+}
+
+void ST7735_Draw_Rect(uint16_t color , uint16_t x0, uint16_t x1, uint16_t y0, uint16_t y1)
+{
+	//fills a rectangle by its start and finish values by axes
+
+	uint32_t my_WIDTH = x1 - x0 +1;
+	uint32_t my_HEIGHT = y1 - y0 +1;
+	uint8_t x_window[4] = {x0>>8u, x0&0xFF, x1>>8u, x1&0xFF };
+	uint8_t y_window[4] = {y0>>8u, y0&0xFF, y1>>8u, y1&0xFF };
+
+	ST7735_WriteCommand(ST7735_CA_SET);
+	ST7735_WriteData(x_window, 4);
+
+	ST7735_WriteCommand(ST7735_RA_SET);
+	ST7735_WriteData(y_window, 4);
+
+	ST7735_WriteCommand(ST7735_WR_RAM);
+	uint8_t pixel[2];
+	pixel[0] = color >> 8;
+	pixel[1] = color & 0xFF;
+
+	for (uint32_t i = 0; i < my_WIDTH * my_HEIGHT; i++)
+	{
+		ST7735_WriteData(pixel, 2);
+	}
+}
+
+static void ST7735_DrawPixel(uint16_t x, uint16_t y, uint16_t color)
+{
+	//draws a pixel
+	if (x>= ST7735_WIDTH || y>= ST7735_HEIGHT) return;
+
+	uint8_t x_window[4] = {x>>8u, x&0xFF, x>>8u, x&0xFF };
+	uint8_t y_window[4] = {y>>8u, y&0xFF, y>>8u, y&0xFF };
+
+	ST7735_WriteCommand(ST7735_CA_SET);
+	ST7735_WriteData(x_window, 4);
+	ST7735_WriteCommand(ST7735_RA_SET);
+	ST7735_WriteData(y_window, 4);
+
+	ST7735_WriteCommand(ST7735_WR_RAM);
+	uint8_t pixel[2];
+	pixel[0] = color >> 8;
+	pixel[1] = color & 0xFF;
+	ST7735_WriteData(pixel, 2);
+
+}
+
+void ST7735_DrawLine(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t color)
+{
+	//draws a straight line with high accuracy
+	int16_t dx = abs((int)x1 - (int)x0);
+	int16_t dy = -abs((int)y1 - (int)y0);
+
+	int16_t sx = x0 < x1 ? 1 : -1;
+	int16_t sy = y0 < y1 ? 1 : -1;
+
+	int16_t err = dx + dy;
+	int16_t e2;
+
+	while (x0 != x1 || y0 != y1)
+	{
+		ST7735_DrawPixel(x0, y0, color);
+		e2 = err * 2;
+		if (e2 >= dy)
+		{
+			err += dy;
+			x0 += sx;
+		}
+		if (e2 <= dx)
+		{
+			err += dx;
+			y0 += sy;
+		}
+	}
+	ST7735_DrawPixel(x1, y1, color);
+}
+
+void ST7735_DrawArc(uint16_t xc, uint16_t yc, uint16_t rx, uint16_t ry, int16_t start_angle, int16_t end_angle, uint16_t color)
+{
+
+	float rad_start = start_angle * 3.14159265f/180.0f;
+	uint16_t x0 = xc + (int16_t)(rx * cosf(rad_start));
+	uint16_t y0 = yc - (int16_t)(ry * sinf(rad_start));
+
+	uint8_t step = 8;
+	int16_t deg = start_angle- step;
+
+	while (deg >= end_angle)
+	{
+		float rad = deg * 3.14159265f/180.0f;
+
+		uint16_t x1 = xc + (int16_t)(rx * cosf(rad));
+		uint16_t y1 = yc - (int16_t)(ry * sinf(rad));
+		ST7735_DrawLine(x0, y0, x1, y1, color);
+		ST7735_DrawLine(x0+1, y0, x1+1, y1, color);
+		ST7735_DrawLine(x0, y0+1, x1, y1+1, color);
+		x0 = x1;
+		y0 = y1;
+
+		deg -= step;
+	}
+	float rad = end_angle * 3.14159265f/180.0f;
+	uint16_t x1 = xc + (int16_t)(rx * cosf(rad));
+	uint16_t y1 = yc - (int16_t)(ry * sinf(rad));
+	ST7735_DrawLine(x0, y0, x1, y1, color);
+	ST7735_DrawLine(x0+1, y0, x1+1, y1, color);
+	ST7735_DrawLine(x0, y0+1, x1, y1+1, color);
+
+
+}

@@ -25,6 +25,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "st7735.h"
 
 /* USER CODE END Includes */
 
@@ -89,10 +90,14 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  MX_CAN1_Init();
+  //MX_CAN1_Init();
   MX_SPI1_Init();
   MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */
+  ST7735_Init();
+  ST7735_Draw_Rect(ST7735_RED , 0, 120, 0 , 80);
+  ST7735_DrawArc(60, 40, 47, 39, 30, -210, ST7735_WHITE);
+
 
   /* USER CODE END 2 */
 
