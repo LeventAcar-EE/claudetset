@@ -189,8 +189,6 @@ void ST7735_DrawChar(uint16_t x, uint16_t y, char ch, uint16_t color, uint16_t b
 {
 	if (x >= ST7735_WIDTH || y >= ST7735_HEIGHT || ch < 0x20 || ch > 0x7F || scale == 0 || scale > 4) return;
 
-
-
 	uint16_t xFinal = x + (5*scale)-1;
 	uint16_t yFinal = y + (7*scale)-1;
 	if (xFinal >= ST7735_WIDTH || yFinal >= ST7735_HEIGHT) return;
@@ -231,3 +229,118 @@ void ST7735_DrawChar(uint16_t x, uint16_t y, char ch, uint16_t color, uint16_t b
 	ST7735_WriteData(char_buf, idx);
 }
 
+void ST7735_DrawString(uint16_t x, uint16_t y, const char *str, uint16_t color, uint16_t bg_color, uint8_t scale)
+{
+	if (str == NULL || scale == 0) return;
+
+	uint16_t step_x = (5 + 1) * scale;
+	uint16_t char_w = 5 * scale;
+	uint16_t char_h = 7 * scale;
+
+	while (*str != '\0')
+	{
+		if ((x + char_w) > 160 || (y + char_h) > 128) {
+			break;
+		}
+
+		ST7735_DrawChar(x, y, *str, color, bg_color, scale);
+
+		x += step_x;
+		str++;
+	}
+}
+
+
+
+void ST7735_DrawSpeedLines(uint16_t V_max, uint16_t rx, uint16_t ry,int16_t start_angle, int16_t end_angle,uint16_t xc, uint16_t yc,uint16_t color, uint16_t bg_color)
+{
+    float rad_start = start_angle * 3.14159265f / 180.0f;
+    float rad_end   = end_angle   * 3.14159265f / 180.0f;
+
+    for (uint16_t v = 0; v <= V_max; v += 10)
+    {
+        float rad = rad_start - ((float)v / V_max) * (rad_start - rad_end);
+        float cos_theta = cosf(rad);
+        float sin_theta = sinf(rad);
+
+
+        uint8_t len = (v % 20 == 0) ? 6 : 3;
+
+        int16_t x1 = xc + (int16_t)(rx * cos_theta);
+        int16_t y1 = yc - (int16_t)(ry * sin_theta);
+        int16_t x2 = xc + (int16_t)((rx - len) * cos_theta);
+        int16_t y2 = yc - (int16_t)((ry - len) * sin_theta);
+
+        if (x1 < 0) x1 = 0;
+        if (y1 < 0) y1 = 0;
+        if (x2 < 0) x2 = 0;
+        if (y2 < 0) y2 = 0;
+
+        ST7735_DrawLine((uint16_t)x1, (uint16_t)y1, (uint16_t)x2, (uint16_t)y2, color);
+
+        if (v % 40 == 0)
+        {
+            char str[4];
+            uint8_t digits;
+
+            if (v >= 100) {
+                digits = 3;
+                str[0] = (v / 100) + '0';
+                str[1] = ((v / 10) % 10) + '0';
+                str[2] = (v % 10) + '0';
+                str[3] = '\0';
+            } else if (v >= 10) {
+                digits = 2;
+                str[0] = (v / 10) + '0';
+                str[1] = (v % 10) + '0';
+                str[2] = '\0';
+            } else {
+                digits = 1;
+                str[0] = v + '0';
+                str[1] = '\0';
+            }
+
+            int16_t w = digits * 6 - 1;
+            int16_t h = 7;
+
+            int16_t x_mid = xc + (int16_t)((rx + 10) * cos_theta);
+            int16_t y_mid = yc - (int16_t)((ry + 10) * sin_theta);
+
+            int16_t x_draw = x_mid - (w / 2);
+            int16_t y_draw = y_mid - (h / 2);
+
+            if (x_draw < 0) x_draw = 0;
+            if (y_draw < 0) y_draw = 0;
+
+            ST7735_DrawString((uint16_t)x_draw, (uint16_t)y_draw, str, color, bg_color, 1);
+        }
+    }
+}
+
+
+/*
+void ST7735_DrawSpeedLines(uint16_t V_max, uint16_t rx, uint16_t ry, int16_t start_angle, int16_t end_angle, uint16_t xc, uint16_t yc ,uint16_t color)
+{
+	//this function may be replace into display function
+	float rad_start = start_angle * 3.14159265f/180.0f;
+	float rad_end = end_angle * 3.14159265f/180.0f;
+
+	for (uint16_t v = 0; v <= V_max; v += 10)
+	{
+		float rad = rad_start - ((float)v/V_max)*(rad_start - rad_end);
+
+		float cos_theta = cosf(rad);
+		float sin_theta = sinf(rad);
+
+
+
+		uint8_t len = (v % 20 == 0) ? 9 : 5;
+
+		uint16_t x1 = xc + (int16_t)(rx * cos_theta);
+		uint16_t y1 = yc - (int16_t)(ry * sin_theta);
+		uint16_t x2 = xc + (int16_t)((rx-len) * cos_theta);
+		uint16_t y2 = yc - (int16_t)((ry-len) * sin_theta);
+
+		ST7735_DrawLine(x1, y1, x2, y2, color);
+	}
+} */

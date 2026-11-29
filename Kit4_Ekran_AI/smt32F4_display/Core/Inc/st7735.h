@@ -36,5 +36,7 @@ void ST7735_Draw_Rect(uint16_t color, uint16_t x0, uint16_t x1, uint16_t y0, uin
 void ST7735_DrawLine(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t color);
 void ST7735_DrawArc(uint16_t xc, uint16_t yc, uint16_t rx, uint16_t ry, int16_t start_angle, int16_t end_angle, uint16_t color);
 void ST7735_DrawChar(uint16_t x, uint16_t y, char ch, uint16_t color, uint16_t bg_color, uint8_t scale);
+void ST7735_DrawSpeedLines(uint16_t V_max, uint16_t rx, uint16_t ry,int16_t start_angle, int16_t end_angle,uint16_t xc, uint16_t yc,uint16_t color, uint16_t bg_color);
+void ST7735_DrawString(uint16_t x, uint16_t y, const char *str,uint16_t color, uint16_t bg_color, uint8_t scale);
 
 #endif //SMT32F4_DISPLAY_ST7735_H

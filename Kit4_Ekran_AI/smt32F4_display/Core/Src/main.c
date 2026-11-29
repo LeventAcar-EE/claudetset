@@ -95,9 +95,19 @@ int main(void)
   MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */
   ST7735_Init();
+  //ST7735_Draw_Rect(ST7735_BLUE , 32, 88, 33, 64);
+  //this is the boundary of speedmeter line, will be removed, and not final boundaries
   ST7735_DrawArc(60, 40, 47, 39, 30, -210, ST7735_WHITE);
-  ST7735_DrawLine(60,40, 30, 20, ST7735_WHITE);
-  ST7735_DrawChar(40, 40, 'k', ST7735_WHITE, ST7735_BLACK, 1);
+  ST7735_DrawLine(60,40, 85, 55, ST7735_WHITE);
+  ST7735_DrawChar(38, 5, '1', ST7735_WHITE, ST7735_BLACK, 2);
+  ST7735_DrawChar(50, 5, '1', ST7735_WHITE, ST7735_BLACK, 2);
+  ST7735_DrawChar(62, 5, '8', ST7735_WHITE, ST7735_BLACK, 2);
+  ST7735_DrawChar(75, 5, 'k', ST7735_WHITE, ST7735_BLACK, 1);
+  ST7735_DrawChar(80, 5, 'm', ST7735_WHITE, ST7735_BLACK, 1);
+  ST7735_DrawChar(85, 5, '/', ST7735_WHITE, ST7735_BLACK, 1);
+  ST7735_DrawChar(90, 5, 'h', ST7735_WHITE, ST7735_BLACK, 1);
+  ST7735_DrawSpeedLines(160, 47, 39, -210, 30, 60, 40 ,ST7735_WHITE, ST7735_BLACK);
+
 
 
   /* USER CODE END 2 */
