@@ -95,8 +95,9 @@ int main(void)
   MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */
   ST7735_Init();
-  ST7735_Draw_Rect(ST7735_RED , 0, 120, 0 , 80);
   ST7735_DrawArc(60, 40, 47, 39, 30, -210, ST7735_WHITE);
+  ST7735_DrawLine(60,40, 30, 20, ST7735_WHITE);
+  ST7735_DrawChar(40, 40, 'k', ST7735_WHITE, ST7735_BLACK, 1);
 
 
   /* USER CODE END 2 */

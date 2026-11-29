@@ -182,6 +182,52 @@ void ST7735_DrawArc(uint16_t xc, uint16_t yc, uint16_t rx, uint16_t ry, int16_t 
 	ST7735_DrawLine(x0, y0, x1, y1, color);
 	ST7735_DrawLine(x0+1, y0, x1+1, y1, color);
 	ST7735_DrawLine(x0, y0+1, x1, y1+1, color);
-
-
 }
+
+
+void ST7735_DrawChar(uint16_t x, uint16_t y, char ch, uint16_t color, uint16_t bg_color, uint8_t scale)
+{
+	if (x >= ST7735_WIDTH || y >= ST7735_HEIGHT || ch < 0x20 || ch > 0x7F || scale == 0 || scale > 4) return;
+
+
+
+	uint16_t xFinal = x + (5*scale)-1;
+	uint16_t yFinal = y + (7*scale)-1;
+	if (xFinal >= ST7735_WIDTH || yFinal >= ST7735_HEIGHT) return;
+
+	uint8_t x_window[4] = {x>>8u, x&0xFF, xFinal>>8u, xFinal&0xFF };
+	uint8_t y_window[4] = {y>>8u, y&0xFF, yFinal>>8u, yFinal&0xFF };
+
+	ST7735_WriteCommand(ST7735_CA_SET);
+	ST7735_WriteData(x_window, 4);
+
+	ST7735_WriteCommand(ST7735_RA_SET);
+	ST7735_WriteData(y_window, 4);
+
+	ST7735_WriteCommand(ST7735_WR_RAM);
+
+	uint8_t char_buf[1120];
+	uint16_t offset = (uint16_t)(ch - 0x20) * 5;
+	uint16_t idx =0;
+
+
+	for (uint16_t py = 0; py < (7 * scale); py++)
+	{
+		uint8_t row = 6 - (py / scale);
+
+
+		for (uint16_t px = 0; px < (5 * scale); px++)
+		{
+			uint8_t col = px / scale;
+			uint16_t pixel_color = bg_color;
+			if ((Font5x7[offset + col] >> row) & 0x01)
+			{
+				pixel_color = color;
+			}
+			char_buf[idx++] = pixel_color >>8;
+			char_buf[idx++] = pixel_color & 0xFF;
+		}
+	}
+	ST7735_WriteData(char_buf, idx);
+}
+
