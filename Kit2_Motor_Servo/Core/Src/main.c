@@ -118,7 +118,7 @@ static void Smooth_Servo (uint8_t target_angle){ //target_angle: 0 - 180
 }
 
 static void Motor_Set (MotorState_t dir, uint8_t speed_pct ){
-  // dir: direction of motor               speed: 0-100% speed
+  // dir: direction of motor               speed_pct: 0-100% speed
 
   if (speed_pct >100U){
     speed_pct =100U;
@@ -127,8 +127,28 @@ static void Motor_Set (MotorState_t dir, uint8_t speed_pct ){
   uint32_t gas_us = (((uint32_t)speed_pct * Motor_max) / 100U);
 
   // Bit set reset. 0-15 : set ,  16-31: reset
-  /* In1 : PA */
-  /* BURADAN DEVAM EDECEKSİN BURADAN DEVAM EDECEKSİN BURADAN DEVAM EDECEKSİN*/
+  /***************
+      In1: PA8
+      In2: PB10
+      In3: PB4
+      In4: PB5 
+
+      In1-In2 (SAĞ TT MOTOR): ileri (10) | geri (01) | Serbest Dur (00) | Ani fren (11)
+  ***************/
+ if (dir == Motor_forward) {
+    GPIOA->BSRR = (uint32_t)IN1_Pin; // IN1 = 1
+    GPIOB->BSRR = (uint32_t)IN3_Pin | ((uint32_t)(IN2_Pin | IN4_Pin) << 16U); // IN3 = 1, IN2 & IN4 = 0
+  } else if (dir == Motor_reverse) {
+    GPIOA->BSRR = ((uint32_t)IN1_Pin << 16U); // IN1 = 0 (RESET)
+    GPIOB->BSRR = (uint32_t)(IN2_Pin | IN4_Pin) | ((uint32_t)IN3_Pin << 16U); // IN2 & IN4 = 1, IN3 = 0
+  } else { // Motor_stop veya gecersiz deger
+    GPIOA->BSRR = ((uint32_t)IN1_Pin << 16U); // IN1 = 0
+    GPIOB->BSRR = ((uint32_t)(IN2_Pin | IN3_Pin | IN4_Pin) << 16U); // IN2, IN3, IN4 = 0
+    gas_us = 0U; // Dururken PWM hizini da kesin sifirla
+  }
+
+  TIM2->CCR1 = gas_us; // PA0 - L298N ENA (Sag Motor Hiz)
+  TIM2->CCR2 = gas_us; // PA1 - L298N ENB (Sol Motor Hiz)
 }
 
 /* USER CODE END 0 */
@@ -167,6 +187,44 @@ int main(void)
   MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
 
+  //PWM kanallarini baslat
+  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1); // PA6 - Sol Servo
+  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2); // PA7 - Sag Servo
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1); // PA0 - L298N ENA
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2); // PA1 - L298N ENB
+
+  //baslangic: servolar 90 derece merkezde, motorlar durmus
+  TIM3->CCR1 = Servo_Center_us;
+  TIM3->CCR2 = Servo_Center_us;
+  Motor_Set(Motor_stop, 0U);
+  /*
+  // CAN filtresi (tum mesajlari kabul et), baslatma ve RX0 kesmesi
+  CAN_FilterTypeDef can_filter = {0};
+  can_filter.FilterBank           = 0;
+  can_filter.FilterMode           = CAN_FILTERMODE_IDMASK;
+  can_filter.FilterScale          = CAN_FILTERSCALE_32BIT;
+  can_filter.FilterIdHigh         = 0x0000;
+  can_filter.FilterIdLow          = 0x0000;
+  can_filter.FilterMaskIdHigh     = 0x0000;
+  can_filter.FilterMaskIdLow      = 0x0000;
+  can_filter.FilterFIFOAssignment = CAN_RX_FIFO0;
+  can_filter.FilterActivation     = ENABLE;
+
+  if (HAL_CAN_ConfigFilter(&hcan, &can_filter) != HAL_OK) {
+    Error_Handler();
+  }
+  if (HAL_CAN_Start(&hcan) != HAL_OK) {
+    Error_Handler();
+  }
+  if (HAL_CAN_ActivateNotification(&hcan, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK) {
+    Error_Handler();
+  }
+  */
+  
+
+  // 5 ms periyot takibi icin ilk zaman damgasi
+  uint32_t last_servo_tick = HAL_GetTick();
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -176,6 +234,30 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+
+    uint32_t now = HAL_GetTick();
+
+    if ((now - last_servo_tick) >= Servo_Period_ms) {
+      last_servo_tick = now;
+
+      // Kritik bolge: CAN kesmesi myCar'i yari yolda bozmasin diye kopyalarken kesmeleri kisa sure kapat
+      DrivingState_t local_car;
+      uint32_t primask = __get_PRIMASK();
+      __disable_irq();
+      local_car = myCar;
+      __set_PRIMASK(primask);
+
+      // Direksiyon servosunu hedef aciya yumusakca yaklastir
+      Smooth_Servo(local_car.steering_angle);
+
+      // Acil fren aktifse motoru aninda durdur, degilse gelen komutu uygula
+      if (local_car.emergency_stop != 0U) {
+        Motor_Set(Motor_stop, 0U);
+      } else {
+        Motor_Set((MotorState_t)local_car.direction, local_car.gas);
+      }
+    }
+
   }
   /* USER CODE END 3 */
 }
@@ -228,6 +310,21 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan_ptr)
+{
+  CAN_RxHeaderTypeDef rx_header;
+  uint8_t rx_data[8];
+
+  if (HAL_CAN_GetRxMessage(hcan_ptr, CAN_RX_FIFO0, &rx_header, rx_data) == HAL_OK) {
+    if (rx_header.DLC >= 4U) {
+      myCar.steering_angle = rx_data[0]; // 0 - 180 derece
+      myCar.gas            = rx_data[1]; // 0 - 100 %
+      myCar.direction      = rx_data[2]; // 0: stop, 1: ileri, 2: geri
+      myCar.emergency_stop = rx_data[3]; // 0: normal, 1: acil fren
+    }
+  }
+}
 
 /* USER CODE END 4 */
 
