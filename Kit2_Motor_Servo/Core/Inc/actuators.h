@@ -1,0 +1,34 @@
+#ifndef INC_ACTUATORS_H_
+#define INC_ACTUATORS_H_
+
+#include <stdint.h>
+
+/* SERVO: 1000 ile 2000 arası değer alabiliyor*/
+/* TIM3 PA6, PA7 pinleriyle kontrol ediliyor  */
+#define Servo_Min_us        1000U //0 derece
+#define Servo_Center_us     1500U //90 derece orta
+#define Servo_Max_us        2000U //180 derece
+#define Servo_Wheel_Min_us  1250U // Tekerlek sasiye carpmasin diye tam sol siniri (-45 derece -> 1250 us)
+#define Servo_Wheel_Max_us  1750U // Tekerlek sasiye carpmasin diye tam sag siniri (+45 derece -> 1750 us)
+#define Servo_Step_us       10U   //Slewrate adım miktarı
+#define Servo_Period_ms     5U    //Slew
+
+/* TT MOTOR: 0 ile 999 arası değer, maximum 500 alabilecek şekilde*/
+#define Motor_max           500U
+
+/*******************STRUCTURE TANIMLARI*************************/
+
+/* motor durumlarına numara atar, tasarruflu bir kullanım*/
+typedef enum {
+  Motor_stop    = 0U, // 00: Serbest durus (motor enerjisiz suzulerek durur)
+  Motor_forward = 1U, // 10: Ileri yon
+  Motor_reverse = 2U, // 01: Geri yon
+  Motor_brake   = 3U  // 11: Ani aktif fren (acil durumda motor uclari kisa devre frenlenir)
+} MotorState_t;
+
+/* diger dosyalardan (main.c ve can_comm.c) cagrilacak fonksiyon bildirimleri (prototipler) */
+void    Actuators_Init(void);
+uint8_t Smooth_Servo(uint8_t target_angle);
+void    Motor_Set(MotorState_t dir, uint8_t speed_pct);
+
+#endif /* INC_ACTUATORS_H_ */

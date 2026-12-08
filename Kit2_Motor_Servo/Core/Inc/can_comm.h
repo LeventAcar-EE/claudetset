@@ -1,0 +1,38 @@
+#ifndef INC_CAN_COMM_H_
+#define INC_CAN_COMM_H_
+
+#include <stdint.h>
+
+/* Evde test icin 1, sonra 0 a çevrilecek*/
+#define HOME_TEST_MODE      1U
+
+/* CAN haberlesme ve guvenlik sureleri */
+#define Telemetry_Period_ms 50U   // kit 4 e 0x030 paketi gönderme frekansı
+#define FailSafe_Timeout_ms 200U  // 200 ms boyunca 0x020 veya 0x010 gelmezse kablo koptu sayip dur
+
+typedef struct {
+  uint8_t  steering_angle;    // 0 -  180 derece dönebilen servo, ama 45-135 kullanılacak
+  uint8_t  gas;               // 0-100% hız
+  uint8_t  direction;         // motorstate_t
+  uint8_t  emergency_stop;    // 0-1 acil fren inaktif/aktif
+  uint32_t last_rx_kit1_tick; // Son 0x020 (Kit 1) paketinin gelis zamani.
+  uint32_t last_rx_kit3_tick; // Son 0x010 (Kit 3) paketinin gelis zamani.
+} DrivingState_t;
+
+// CAN bus acil durum uyarısı olacagı icin volatile.
+extern volatile DrivingState_t myCar;
+
+#if HOME_TEST_MODE //evde test ederken değiştirilecek değerler
+extern volatile uint8_t test_angle;
+extern volatile uint8_t test_gas;
+extern volatile uint8_t test_dir;
+extern volatile uint8_t test_estop;
+#endif
+
+/* CAN modulunun disariya actigi fonksiyonlar */
+void CAN_Comm_Init(void);
+void CAN_Comm_GetState(DrivingState_t *out_state);
+void CAN_SendTelemetry(uint8_t applied_speed, uint8_t servo_angle, uint8_t sys_status);
+void CAN_SendTestPacket(void);
+
+#endif /* INC_CAN_COMM_H_ */
