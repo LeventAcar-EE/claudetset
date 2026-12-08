@@ -26,6 +26,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "st7735.h"
+#include "LCD_Dashboard.h"
 
 /* USER CODE END Includes */
 
@@ -90,23 +91,12 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  //MX_CAN1_Init();
+  MX_CAN1_Init();
   MX_SPI1_Init();
   MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */
-  ST7735_Init();
-  //ST7735_Draw_Rect(ST7735_BLUE , 32, 88, 33, 64);
-  //this is the boundary of speedmeter line, will be removed, and not final boundaries
-  ST7735_DrawArc(60, 40, 47, 39, 30, -210, ST7735_WHITE);
-  ST7735_DrawLine(60,40, 85, 55, ST7735_WHITE);
-  ST7735_DrawChar(38, 5, '1', ST7735_WHITE, ST7735_BLACK, 2);
-  ST7735_DrawChar(50, 5, '1', ST7735_WHITE, ST7735_BLACK, 2);
-  ST7735_DrawChar(62, 5, '8', ST7735_WHITE, ST7735_BLACK, 2);
-  ST7735_DrawChar(75, 5, 'k', ST7735_WHITE, ST7735_BLACK, 1);
-  ST7735_DrawChar(80, 5, 'm', ST7735_WHITE, ST7735_BLACK, 1);
-  ST7735_DrawChar(85, 5, '/', ST7735_WHITE, ST7735_BLACK, 1);
-  ST7735_DrawChar(90, 5, 'h', ST7735_WHITE, ST7735_BLACK, 1);
-  ST7735_DrawSpeedLines(160, 47, 39, -210, 30, 60, 40 ,ST7735_WHITE, ST7735_BLACK);
+
+  dashboard_Init();
 
 
 
@@ -116,6 +106,11 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+    //there will be a Haltick system here, dont forget
+    dashboard_UpdateDisplay();
+
+
+
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -170,6 +165,18 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  if (GPIO_Pin == GPIO_PIN_13)
+  {
+    static uint16_t  test_speed = 0;
+    if (test_speed >=160) test_speed =0;
+    test_speed += 9;
+    //!!!!! THİS VARİABLE WILL BE REMOVED, THIS IS FOR TEST ONLY!!!!!
+    dashboard_SetSpeed(test_speed);
+  }
+}
 
 /* USER CODE END 4 */
 

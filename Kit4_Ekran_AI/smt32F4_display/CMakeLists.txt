@@ -35,7 +35,9 @@ enable_language(C ASM)
 add_executable(${CMAKE_PROJECT_NAME}
         Core/Src/st7735.c
         Core/Inc/st7735.h
-        Core/Inc/font5x7.h)
+        Core/Inc/font5x7.h
+        Core/Src/LCD_Dashboard.c
+        Core/Inc/LCD_Dashboard.h)
 
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
