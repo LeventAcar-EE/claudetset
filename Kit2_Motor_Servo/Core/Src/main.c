@@ -20,6 +20,7 @@
 #include "main.h"
 #include "can.h"
 #include "tim.h"
+#include "usart.h"
 #include "gpio.h"
 
 /* Private includes ----------------------------------------------------------*/
@@ -92,11 +93,12 @@ int main(void)
   MX_CAN_Init();
   MX_TIM2_Init();
   MX_TIM3_Init();
-
+  MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
 
   Actuators_Init(); // PWM kanallarini baslat, servolari 90 dereceye al, motorlari durdur
   CAN_Comm_Init();  // CAN filtresini ve RX0 kesmesini aktif et
+  UART_Comm_Init(); // Kit 3'ten gelecek 4 byte UART paketleri icin USART1 kesmesini baslat
 
   // 5 ms periyot takibi icin ilk zaman damgasi
   uint32_t last_servo_tick = HAL_GetTick();
@@ -119,6 +121,9 @@ int main(void)
     /* USER CODE BEGIN 3 */
 
     uint32_t now = HAL_GetTick();
+
+    // Kit 3'ten UART ile yeni veri geldiyse vakit kaybetmeden CAN 0x010 (Kit 4) hattina bas
+    CAN_Bridge_Kit3_Process();
 
     // 1) Her 5 ms'de bir servo + motor + Fail-Safe kontrolu
     if ((now - last_servo_tick) >= Servo_Period_ms) {
@@ -201,7 +206,9 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
-  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_TIM2|RCC_PERIPHCLK_TIM34;
+  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_USART1|RCC_PERIPHCLK_TIM2
+                              |RCC_PERIPHCLK_TIM34;
+  PeriphClkInit.Usart1ClockSelection = RCC_USART1CLKSOURCE_PCLK2;
   PeriphClkInit.Tim2ClockSelection = RCC_TIM2CLK_HCLK;
   PeriphClkInit.Tim34ClockSelection = RCC_TIM34CLK_HCLK;
   if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInit) != HAL_OK)
