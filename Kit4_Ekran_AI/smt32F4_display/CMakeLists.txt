@@ -37,7 +37,9 @@ add_executable(${CMAKE_PROJECT_NAME}
         Core/Inc/st7735.h
         Core/Inc/font5x7.h
         Core/Src/LCD_Dashboard.c
-        Core/Inc/LCD_Dashboard.h)
+        Core/Inc/LCD_Dashboard.h
+        ../esp32_AI/include/web_client.h
+        ../esp32_AI/src/web_client.cpp)
 
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
