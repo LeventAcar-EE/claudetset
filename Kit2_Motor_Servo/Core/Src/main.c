@@ -20,11 +20,13 @@
 #include "main.h"
 #include "can.h"
 #include "tim.h"
+#include "usart.h"
 #include "gpio.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "actuators.h" // Servo ve TT motor surucu modulu
+#include "can_comm.h"  // CAN haberlesme ve kesme modulu
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -56,100 +58,6 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
-/* SERVO: 1000 ile 2000 arası değer alabiliyor*/
-/* TIM3 PA6, PA7 pinleriyle kontrol ediliyor  */
-#define Servo_Min_us  1000U //0 derece 
-#define Servo_Center_us  1500U //90 derece orta
-#define Servo_Max_us  2000U //180 derece
-#define Servo_Step_us  10U //Slewrate adım miktarı
-#define Servo_Period_ms  5U //Slew
-/* TT MOTOR: 0 ile 999 arası değer, maximum 500 alabilecek şekilde*/
-#define Motor_max  500U 
-
-/*******************STRUCTURE TANIMLARI*************************/
-
-/* motor durumlarına numara atar, tasarruflu bir kullanım*/
-typedef enum{
-  Motor_stop = 0U,
-  Motor_forward = 1U,
-  Motor_reverse = 2U
-} MotorState_t;
-
-typedef struct {
-  uint8_t steering_angle; // 0 -  180 derece
-  uint8_t gas; // 0-100% hız
-  uint8_t direction; // motorstate_t
-  uint8_t emergency_stop;  // 0-1 acil fren inaktif/aktif
-}DrivingState_t;
-
-// CAN bus acil durum uyarısı olacagı icin volatile
-volatile DrivingState_t myCar = {90U , 0U , Motor_stop, 0U};
-
-/*Slew-rate teknigi*/
-static void Smooth_Servo (uint8_t target_angle){ //target_angle: 0 - 180
-  static uint16_t current_servo_us = Servo_Center_us;
-
-  if (target_angle > 180U) {
-    target_angle = 180U;
-  }
-
-  uint32_t target_angle_us = Servo_Min_us + (((uint32_t)target_angle * (Servo_Max_us - Servo_Min_us))/180U);
-  // target_angle_us: target_angle'ın 1000-2000 e cevrilmiş hali
-
-  /*********************** mevcut acıyı günceller******************** */
-  if(current_servo_us < target_angle_us){
-    uint32_t diff = target_angle_us - current_servo_us;
-    if (diff > Servo_Step_us)
-    current_servo_us += Servo_Step_us;
-    else
-    current_servo_us += diff;
-
-  } else if (current_servo_us > target_angle_us){
-    uint32_t diff = current_servo_us - target_angle_us;
-    if(diff > Servo_Step_us)
-    current_servo_us -= Servo_Step_us;
-    else
-    current_servo_us -= diff;
-  }
-
-  TIM3->CCR1 = current_servo_us; //PA6 Sol servo
-  TIM3->CCR2 = current_servo_us; //PA7 Sağ
-}
-
-static void Motor_Set (MotorState_t dir, uint8_t speed_pct ){
-  // dir: direction of motor               speed_pct: 0-100% speed
-
-  if (speed_pct >100U){
-    speed_pct =100U;
-  }
-
-  uint32_t gas_us = (((uint32_t)speed_pct * Motor_max) / 100U);
-
-  // Bit set reset. 0-15 : set ,  16-31: reset
-  /***************
-      In1: PA8
-      In2: PB10
-      In3: PB4
-      In4: PB5 
-
-      In1-In2 (SAĞ TT MOTOR): ileri (10) | geri (01) | Serbest Dur (00) | Ani fren (11)
-  ***************/
- if (dir == Motor_forward) {
-    GPIOA->BSRR = (uint32_t)IN1_Pin; // IN1 = 1
-    GPIOB->BSRR = (uint32_t)IN3_Pin | ((uint32_t)(IN2_Pin | IN4_Pin) << 16U); // IN3 = 1, IN2 & IN4 = 0
-  } else if (dir == Motor_reverse) {
-    GPIOA->BSRR = ((uint32_t)IN1_Pin << 16U); // IN1 = 0 (RESET)
-    GPIOB->BSRR = (uint32_t)(IN2_Pin | IN4_Pin) | ((uint32_t)IN3_Pin << 16U); // IN2 & IN4 = 1, IN3 = 0
-  } else { // Motor_stop veya gecersiz deger
-    GPIOA->BSRR = ((uint32_t)IN1_Pin << 16U); // IN1 = 0
-    GPIOB->BSRR = ((uint32_t)(IN2_Pin | IN3_Pin | IN4_Pin) << 16U); // IN2, IN3, IN4 = 0
-    gas_us = 0U; // Dururken PWM hizini da kesin sifirla
-  }
-
-  TIM2->CCR1 = gas_us; // PA0 - L298N ENA (Sag Motor Hiz)
-  TIM2->CCR2 = gas_us; // PA1 - L298N ENB (Sol Motor Hiz)
-}
 
 /* USER CODE END 0 */
 
@@ -185,45 +93,22 @@ int main(void)
   MX_CAN_Init();
   MX_TIM2_Init();
   MX_TIM3_Init();
+  MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
 
-  //PWM kanallarini baslat
-  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1); // PA6 - Sol Servo
-  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2); // PA7 - Sag Servo
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1); // PA0 - L298N ENA
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2); // PA1 - L298N ENB
-
-  //baslangic: servolar 90 derece merkezde, motorlar durmus
-  TIM3->CCR1 = Servo_Center_us;
-  TIM3->CCR2 = Servo_Center_us;
-  Motor_Set(Motor_stop, 0U);
-  /*
-  // CAN filtresi (tum mesajlari kabul et), baslatma ve RX0 kesmesi
-  CAN_FilterTypeDef can_filter = {0};
-  can_filter.FilterBank           = 0;
-  can_filter.FilterMode           = CAN_FILTERMODE_IDMASK;
-  can_filter.FilterScale          = CAN_FILTERSCALE_32BIT;
-  can_filter.FilterIdHigh         = 0x0000;
-  can_filter.FilterIdLow          = 0x0000;
-  can_filter.FilterMaskIdHigh     = 0x0000;
-  can_filter.FilterMaskIdLow      = 0x0000;
-  can_filter.FilterFIFOAssignment = CAN_RX_FIFO0;
-  can_filter.FilterActivation     = ENABLE;
-
-  if (HAL_CAN_ConfigFilter(&hcan, &can_filter) != HAL_OK) {
-    Error_Handler();
-  }
-  if (HAL_CAN_Start(&hcan) != HAL_OK) {
-    Error_Handler();
-  }
-  if (HAL_CAN_ActivateNotification(&hcan, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK) {
-    Error_Handler();
-  }
-  */
-  
+  Actuators_Init(); // PWM kanallarini baslat, servolari 90 dereceye al, motorlari durdur
+  CAN_Comm_Init();  // CAN filtresini ve RX0 kesmesini aktif et
+  UART_Comm_Init(); // Kit 3'ten gelecek 4 byte UART paketleri icin USART1 kesmesini baslat
 
   // 5 ms periyot takibi icin ilk zaman damgasi
   uint32_t last_servo_tick = HAL_GetTick();
+  // 50 ms telemetri takibi icin ilk zaman damgasi
+  uint32_t last_tx_tick    = HAL_GetTick();
+
+  // Kit 4'e (0x030) gonderilecek anlik durum degiskenleri
+  uint8_t  current_angle   = 90U;
+  uint8_t  applied_speed   = 0U;
+  uint8_t  sys_status      = 0U;
 
   /* USER CODE END 2 */
 
@@ -237,27 +122,48 @@ int main(void)
 
     uint32_t now = HAL_GetTick();
 
+    // Kit 3'ten UART ile yeni veri geldiyse vakit kaybetmeden CAN 0x010 (Kit 4) hattina bas
+    CAN_Bridge_Kit3_Process();
+
+    // 1) Her 5 ms'de bir servo + motor + Fail-Safe kontrolu
     if ((now - last_servo_tick) >= Servo_Period_ms) {
       last_servo_tick = now;
 
-      // Kritik bolge: CAN kesmesi myCar'i yari yolda bozmasin diye kopyalarken kesmeleri kisa sure kapat
+      // Kritik bolge korumali kopya: myCar verisini guvenle local_car'a al
       DrivingState_t local_car;
-      uint32_t primask = __get_PRIMASK();
-      __disable_irq();
-      local_car = myCar;
-      __set_PRIMASK(primask);
+      CAN_Comm_GetState(&local_car);
 
-      // Direksiyon servosunu hedef aciya yumusakca yaklastir
-      Smooth_Servo(local_car.steering_angle);
+      // Direksiyon servosunu hedef aciya yumusakca yaklastir ve anlik aciyi kaydet
+      current_angle = Smooth_Servo(local_car.steering_angle);
 
-      // Acil fren aktifse motoru aninda durdur, degilse gelen komutu uygula
+      // Acil fren aktifse motoru aninda durdur, 200 ms paket gelmediyse Fail-Safe'e gec, degilse sur
       if (local_car.emergency_stop != 0U) {
+        Motor_Set(Motor_brake, 0U);
+        applied_speed = 0U;
+        sys_status    = 1U; // Acil Fren
+      } else if (((now - local_car.last_rx_kit1_tick) >= FailSafe_Timeout_ms) ||
+                 ((now - local_car.last_rx_kit3_tick) >= FailSafe_Timeout_ms)) {
         Motor_Set(Motor_stop, 0U);
+        applied_speed = 0U;
+        sys_status    = 2U; // Fail-Safe (200 ms paket gelmedi)
       } else {
         Motor_Set((MotorState_t)local_car.direction, local_car.gas);
+        if (local_car.direction == Motor_stop) {
+          applied_speed = 0U;
+        } else {
+          // Motor_max %50 sinirli oldugu icin gercek uygulanan guc gazin yarisidir
+          applied_speed = (uint8_t)(local_car.gas / 2U);
+        }
+        sys_status = 0U; // Normal
       }
     }
 
+    // Her 50 ms'de bir 0x030 telemetri yayini (evde test modunda sahte 0x020 ve 0x010 dahil)
+    if ((now - last_tx_tick) >= Telemetry_Period_ms) {
+      last_tx_tick = now;
+      CAN_SendTestPacket();
+      CAN_SendTelemetry(applied_speed, current_angle, sys_status);
+    }
   }
   /* USER CODE END 3 */
 }
@@ -300,7 +206,9 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
-  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_TIM2|RCC_PERIPHCLK_TIM34;
+  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_USART1|RCC_PERIPHCLK_TIM2
+                              |RCC_PERIPHCLK_TIM34;
+  PeriphClkInit.Usart1ClockSelection = RCC_USART1CLKSOURCE_PCLK2;
   PeriphClkInit.Tim2ClockSelection = RCC_TIM2CLK_HCLK;
   PeriphClkInit.Tim34ClockSelection = RCC_TIM34CLK_HCLK;
   if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInit) != HAL_OK)
@@ -310,21 +218,6 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
-
-void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan_ptr)
-{
-  CAN_RxHeaderTypeDef rx_header;
-  uint8_t rx_data[8];
-
-  if (HAL_CAN_GetRxMessage(hcan_ptr, CAN_RX_FIFO0, &rx_header, rx_data) == HAL_OK) {
-    if (rx_header.DLC >= 4U) {
-      myCar.steering_angle = rx_data[0]; // 0 - 180 derece
-      myCar.gas            = rx_data[1]; // 0 - 100 %
-      myCar.direction      = rx_data[2]; // 0: stop, 1: ileri, 2: geri
-      myCar.emergency_stop = rx_data[3]; // 0: normal, 1: acil fren
-    }
-  }
-}
 
 /* USER CODE END 4 */
 
