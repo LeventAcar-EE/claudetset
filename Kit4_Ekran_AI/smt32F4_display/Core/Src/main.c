@@ -27,6 +27,7 @@
 /* USER CODE BEGIN Includes */
 #include "st7735.h"
 #include "LCD_Dashboard.h"
+#include "can_comm.h"
 
 /* USER CODE END Includes */
 
@@ -48,7 +49,7 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-
+static SbwVehicleState_t g_vehicle = {0};
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -97,6 +98,10 @@ int main(void)
   /* USER CODE BEGIN 2 */
 
   dashboard_Init();
+  if (CanComm_Init(&hcan1) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
 
 
@@ -106,7 +111,26 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    //there will be a Haltick system here, dont forget
+    CanComm_ProcessRx(&g_vehicle);
+
+    uint8_t speed_kmh = 0U;
+    if (g_vehicle.has_telemetry) {
+      speed_kmh = g_vehicle.telemetry.speed_kmh;
+    } else if (g_vehicle.has_drive_fb) {
+      speed_kmh = SbwProto_SpeedPctToKmh(g_vehicle.drive_fb.applied_speed_pct);
+    }
+    dashboard_SetSpeed(speed_kmh);
+
+    CanErrorState_t can_err = {0};
+    CanComm_GetErrorState(&can_err);
+    dashboard_SetCanDebug(can_err.rx_irq_count, can_err.bus_off, can_err.error_warning, can_err.rec);
+
+    dashboard_SetSteeringAngle((int16_t)(g_vehicle.steer_cmd.steer_angle_x10 / 10));
+    if (g_vehicle.has_drive_fb) {
+      int16_t wheel_l = (int16_t)g_vehicle.drive_fb.left_servo_deg - 90;
+      int16_t wheel_r = (int16_t)g_vehicle.drive_fb.right_servo_deg - 90;
+      dashboard_SetWheelAngles(wheel_l, wheel_r);
+    }
     dashboard_UpdateDisplay();
 
 
@@ -166,17 +190,35 @@ void SystemClock_Config(void)
 
 /* USER CODE BEGIN 4 */
 
+/* USER CODE BEGIN 4 */
+
+/* USER CODE BEGIN 4 */
+
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
-  if (GPIO_Pin == GPIO_PIN_13)
+  (void)GPIO_Pin;
+  if (0)
   {
-    static uint16_t  test_speed = 0;
-    if (test_speed >=160) test_speed =0;
+    // Hiz testi
+    static uint16_t test_speed = 0;
+    if (test_speed >= 160) test_speed = 0;
     test_speed += 9;
-    //!!!!! THİS VARİABLE WILL BE REMOVED, THIS IS FOR TEST ONLY!!!!!
     dashboard_SetSpeed(test_speed);
+
+    // Direksiyon & Tekerlek aci testi
+    static const int16_t steer_angles[] = { 0, 30, 60, 90, 45, 0, -30, -60, -90, -45 };
+    static const int16_t wheel_angles[] = { 0, 12, 24, 35, 18, 0, -12, -24, -35, -18 };
+    static uint8_t idx = 0;
+
+    idx = (uint8_t)((idx + 1U) % (sizeof(steer_angles) / sizeof(steer_angles[0])));
+    dashboard_SetSteeringAngle(steer_angles[idx]);
+    dashboard_SetWheelAngles(wheel_angles[idx], wheel_angles[idx]);
   }
 }
+
+/* USER CODE END 4 */
+
+/* USER CODE END 4 */
 
 /* USER CODE END 4 */
 

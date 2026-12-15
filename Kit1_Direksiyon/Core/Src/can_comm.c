@@ -5,6 +5,7 @@
  *          (single producer = ISR, single consumer = main loop -> no locking needed)
  */
 #include "can_comm.h"
+#include "../../../Ortak/can_protocol.h"
 
 #define CAN_RX_QUEUE_LEN   16U                  /* must be a power of 2 */
 #define CAN_RX_QUEUE_MASK  (CAN_RX_QUEUE_LEN - 1U)
@@ -23,15 +24,14 @@ HAL_StatusTypeDef CanComm_Init(CAN_HandleTypeDef *hcan)
 
     s_hcan = hcan;
 
-    /* Filter bank 0: mask = 0 -> accept every ID into FIFO0.
-       (Software decides what to use; fine for a 4-node bench bus.) */
+    /* Filter bank 0: 16-bit ID-List -> yalnizca Kit1'in ilgilendigi 0x010 ve 0x110 */
     f.FilterBank           = 0U;
-    f.FilterMode           = CAN_FILTERMODE_IDMASK;
-    f.FilterScale          = CAN_FILTERSCALE_32BIT;
-    f.FilterIdHigh         = 0x0000U;
-    f.FilterIdLow          = 0x0000U;
-    f.FilterMaskIdHigh     = 0x0000U;
-    f.FilterMaskIdLow      = 0x0000U;
+    f.FilterMode           = CAN_FILTERMODE_IDLIST;
+    f.FilterScale          = CAN_FILTERSCALE_16BIT;
+    f.FilterIdHigh         = (uint16_t)(CAN_ID_SAFETY_EMERGENCY << 5);
+    f.FilterIdLow          = (uint16_t)(CAN_ID_DRIVE_FB << 5);
+    f.FilterMaskIdHigh     = (uint16_t)(CAN_ID_SAFETY_EMERGENCY << 5);
+    f.FilterMaskIdLow      = (uint16_t)(CAN_ID_DRIVE_FB << 5);
     f.FilterFIFOAssignment = CAN_RX_FIFO0;
     f.FilterActivation     = ENABLE;
     f.SlaveStartFilterBank = 14U;

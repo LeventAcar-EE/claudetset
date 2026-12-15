@@ -3,8 +3,8 @@
 
 #include <stdint.h>
 
-/* Evde test icin 1, sonra 0 a çevrilecek*/
-#define HOME_TEST_MODE      1U
+/* Evde test icin 1, fiziksel hat icin 0 */
+#define HOME_TEST_MODE      0U
 
 /* CAN haberlesme ve guvenlik sureleri */
 #define Telemetry_Period_ms 50U   // kit 4 e 0x030 paketi gönderme frekansı

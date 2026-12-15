@@ -12,7 +12,7 @@
 #include "steering.h"
 #include "throttle.h"
 #include "can_comm.h"
-#include "can_protocol.h"
+#include "../../../Ortak/can_protocol.h"
 
 #include <stdio.h>
 
@@ -29,7 +29,10 @@ static ThrottleData_t s_thr;
 static uint8_t        s_btn_pressed = 0U;
 static uint8_t        s_btn_cnt     = 0U;
 static uint8_t        s_tx_counter  = 0U;
+static uint8_t        s_tx_div      = 0U;
 static uint32_t       s_rx_frames   = 0U;
+static SbwSafetyMsg_t s_rx_safety   = {0};
+static SbwDriveFbMsg_t s_rx_drive_fb = {0};
 
 static uint32_t       s_t_task, s_t_debug, s_t_led;
 
@@ -86,7 +89,12 @@ static void Task_10ms(void)
 
     if (s_can_ok)
     {
-        Can_PublishDriverInput();
+        s_tx_div++;
+        if (s_tx_div >= 2U) /* 2 x 10 ms = 20 ms periyot (0x100) */
+        {
+            s_tx_div = 0U;
+            Can_PublishDriverInput();
+        }
     }
 }
 
@@ -115,23 +123,24 @@ static void Button_Update(void)
 
 static void Can_PublishDriverInput(void)
 {
-    DriverInput_t msg;
-    uint8_t payload[CAN_DLC_DRIVER_INPUT];
+    SbwSteerCmdMsg_t msg;
+    uint8_t payload[SBW_CAN_DLC_STD];
 
     msg.steer_angle_x10   = s_steer.angle_x10;
     msg.throttle_permille = s_sensor_ok ? s_thr.permille : 0U;   /* fail-safe: no throttle */
+    msg.direction         = (msg.throttle_permille > 20U) ? SBW_DIR_FORWARD : SBW_DIR_STOP;
     msg.flags             = 0U;
-    msg.counter           = s_tx_counter++;
+    msg.alive_counter     = s_tx_counter++;
 
-    if (s_btn_pressed)     { msg.flags |= DI_FLAG_BUTTON; }
-    if (s_steer.at_limit)  { msg.flags |= DI_FLAG_STEER_LIMIT; }
-    if (!s_sensor_ok)      { msg.flags |= DI_FLAG_SENSOR_FAULT; }
+    if (s_btn_pressed)     { msg.flags |= SBW_CMD_FLAG_BTN_ZERO; }
+    if (s_steer.at_limit)  { msg.flags |= SBW_CMD_FLAG_STEER_LIMIT; }
+    if (!s_sensor_ok)      { msg.flags |= SBW_CMD_FLAG_SENSOR_FAULT; }
 
-    DriverInput_Pack(&msg, payload);
-    (void)CanComm_Send(CAN_ID_DRIVER_INPUT, payload, CAN_DLC_DRIVER_INPUT);
+    SbwProto_PackSteerCmd(&msg, payload);
+    (void)CanComm_Send(CAN_ID_STEER_CMD, payload, SBW_CAN_DLC_STD);
 }
 
-/* Messages coming FROM other kits are handled here. Add cases as the team defines IDs. */
+/* Messages coming FROM other kits are handled here. */
 static void Can_ProcessRx(void)
 {
     CanFrame_t f;
@@ -140,7 +149,14 @@ static void Can_ProcessRx(void)
         s_rx_frames++;
         switch (f.id)
         {
-            /* case CAN_ID_xxx: ... break; */
+            case CAN_ID_SAFETY_EMERGENCY:
+                (void)SbwProto_UnpackSafety(f.data, f.dlc, &s_rx_safety);
+                break;
+
+            case CAN_ID_DRIVE_FB:
+                (void)SbwProto_UnpackDriveFb(f.data, f.dlc, &s_rx_drive_fb);
+                break;
+
             default:
                 break;
         }

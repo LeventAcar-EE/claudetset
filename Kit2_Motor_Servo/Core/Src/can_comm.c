@@ -1,4 +1,5 @@
 #include "can_comm.h"
+#include "../../../Ortak/can_protocol.h"
 #include "actuators.h"
 #include "main.h"
 #include "can.h"
@@ -12,6 +13,10 @@ static uint8_t          uart_rx_byte        = 0U;
 static uint8_t          uart_rx_buf[4]      = {0};
 static uint8_t          uart_rx_idx         = 0U;
 static volatile uint8_t kit3_bridge_pending = 0U; // 1 oldugunda UART verisi CAN 0x010'a basilir
+static uint8_t          s_cnt_safety  = 0U;
+static uint8_t          s_cnt_drive   = 0U;
+static uint8_t          s_cnt_tlm     = 0U;
+static uint8_t          s_tlm_div     = 0U;
 
 #if HOME_TEST_MODE //evde test ederken üzeirnde oynanacak test sayıları (home test mode: 1)
 volatile uint8_t test_angle = 90U; // (0 - 180)
@@ -24,15 +29,15 @@ volatile uint8_t test_dist  = 50U; // (0 - 255 cm)
 /* CAN filtresini açar, hatti baslatir ve RX0 kesmesini aktif eder */
 void CAN_Comm_Init(void)
 {
-  // CAN filtresi (tum mesajlari kabul et), baslatma ve RX0 kesmesi
+  // CAN filtresi: 16-bit ID-List ile yalnizca Kit 1 komutunu (0x100) kabul et
   CAN_FilterTypeDef can_filter = {0};
   can_filter.FilterBank           = 0;
-  can_filter.FilterMode           = CAN_FILTERMODE_IDMASK;
-  can_filter.FilterScale          = CAN_FILTERSCALE_32BIT;
-  can_filter.FilterIdHigh         = 0x0000;
-  can_filter.FilterIdLow          = 0x0000;
-  can_filter.FilterMaskIdHigh     = 0x0000;
-  can_filter.FilterMaskIdLow      = 0x0000;
+  can_filter.FilterMode           = CAN_FILTERMODE_IDLIST;
+  can_filter.FilterScale          = CAN_FILTERSCALE_16BIT;
+  can_filter.FilterIdHigh         = (uint16_t)(CAN_ID_STEER_CMD << 5);
+  can_filter.FilterIdLow          = (uint16_t)(CAN_ID_STEER_CMD << 5);
+  can_filter.FilterMaskIdHigh     = (uint16_t)(CAN_ID_STEER_CMD << 5);
+  can_filter.FilterMaskIdLow      = (uint16_t)(CAN_ID_STEER_CMD << 5);
   can_filter.FilterFIFOAssignment = CAN_RX_FIFO0;
   can_filter.FilterActivation     = ENABLE;
 
@@ -88,43 +93,69 @@ void CAN_Bridge_Kit3_Process(void)
   __set_PRIMASK(primask);
 
   CAN_TxHeaderTypeDef tx_header = {0};
-  uint8_t tx_data[2];
+  uint8_t tx_data[SBW_CAN_DLC_STD];
   uint32_t tx_mailbox;
 
-  tx_header.StdId = 0x010U;       // Kit 3 acil fren ve mesafe ID'si (1. oncelik)
-  tx_header.IDE   = CAN_ID_STD;   // Standart 11-bit ID
-  tx_header.RTR   = CAN_RTR_DATA; // Veri paketi
-  tx_header.DLC   = 2U;           // Byte 0: Acil fren, Byte 1: Mesafe (cm)
+  SbwSafetyMsg_t safety = {0};
+  safety.emergency_stop   = estop;
+  safety.fault_flags      = (estop != 0U) ? SBW_FAULT_ACTUATOR : 0U;
+  safety.obstacle_dist_cm = dist;
+  safety.source_node      = SBW_NODE_KIT3_SENSOR;
+  safety.alive_counter    = s_cnt_safety++;
+  SbwProto_PackSafety(&safety, tx_data);
 
-  tx_data[0] = estop;
-  tx_data[1] = dist;
+  tx_header.StdId = CAN_ID_SAFETY_EMERGENCY;
+  tx_header.IDE   = CAN_ID_STD;
+  tx_header.RTR   = CAN_RTR_DATA;
+  tx_header.DLC   = SBW_CAN_DLC_STD;
 
   HAL_CAN_AddTxMessage(&hcan, &tx_header, tx_data, &tx_mailbox);
 }
 
-/* Kit 4 ekran icin 0x030 ID'li geri bildirim paketini hatta basar */
+/* Kit 1 & Kit 4 icin 0x110 (50 ms) ve Kit 4 icin 0x300 (100 ms) telemetri paketlerini basar */
 void CAN_SendTelemetry(uint8_t applied_speed, uint8_t servo_angle, uint8_t sys_status)
 {
-  // gonderim kutulari (mailbox) doluysa sistemi kilitlemeden cik
   if (HAL_CAN_GetTxMailboxesFreeLevel(&hcan) == 0U) {
     return;
   }
 
   CAN_TxHeaderTypeDef tx_header = {0};
-  uint8_t tx_data[4];
+  uint8_t tx_data[SBW_CAN_DLC_STD];
   uint32_t tx_mailbox;
 
-  tx_header.StdId = 0x030U;       // Kit 2 telemetri ID'si
-  tx_header.IDE   = CAN_ID_STD;   // Standart 11-bit ID
-  tx_header.RTR   = CAN_RTR_DATA; // Veri paketi
-  tx_header.DLC   = 4U;           // 4 byte veri gonderilecek
+  SbwDriveFbMsg_t fb = {0};
+  fb.wheel_angle_x10   = (int16_t)(((int16_t)servo_angle - 90) * 10);
+  fb.applied_speed_pct = applied_speed;
+  fb.left_servo_deg    = servo_angle;
+  fb.right_servo_deg   = servo_angle;
+  fb.sys_status        = sys_status;
+  fb.alive_counter     = s_cnt_drive++;
+  SbwProto_PackDriveFb(&fb, tx_data);
 
-  tx_data[0] = applied_speed; // Uygulanan gercek hiz (%0 - 50)
-  tx_data[1] = servo_angle;   // Sol servo anlik acisi (45 - 135)
-  tx_data[2] = servo_angle;   // Sag servo anlik acisi (45 - 135)
-  tx_data[3] = sys_status;    // 0: Normal, 1: Acil Fren, 2: Safe duruş
-
+  tx_header.StdId = CAN_ID_DRIVE_FB;
+  tx_header.IDE   = CAN_ID_STD;
+  tx_header.RTR   = CAN_RTR_DATA;
+  tx_header.DLC   = SBW_CAN_DLC_STD;
   HAL_CAN_AddTxMessage(&hcan, &tx_header, tx_data, &tx_mailbox);
+
+  /* Her 2. cagrida (100 ms) 0x300 ek telemetri paketi yayinla */
+  s_tlm_div++;
+  if (s_tlm_div >= 2U && HAL_CAN_GetTxMailboxesFreeLevel(&hcan) > 0U) {
+    s_tlm_div = 0U;
+
+    SbwTelemetryMsg_t tlm = {0};
+    tlm.speed_kmh        = SbwProto_SpeedPctToKmh(applied_speed);
+    tlm.obstacle_dist_cm = myCar.distance_cm;
+    tlm.motor_direction  = myCar.direction;
+    tlm.status_flags     = 0U;
+    if (myCar.emergency_stop != 0U) { tlm.status_flags |= SBW_TLM_FLAG_ESTOP; }
+    if (sys_status == SBW_SYS_FAILSAFE) { tlm.status_flags |= SBW_TLM_FLAG_FAILSAFE; }
+    tlm.alive_counter    = s_cnt_tlm++;
+    SbwProto_PackTelemetry(&tlm, tx_data);
+
+    tx_header.StdId = CAN_ID_TELEMETRY_EXT;
+    HAL_CAN_AddTxMessage(&hcan, &tx_header, tx_data, &tx_mailbox);
+  }
 }
 
 /* HOME_TEST_MODE = 1 iken calisir. Kit 1 (0x020) ve Kit 3 (UART) varmis gibi sahte veri basar */
@@ -161,13 +192,24 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan_ptr)
   CAN_RxHeaderTypeDef rx_header;
   uint8_t rx_data[8];
 
-  if (HAL_CAN_GetRxMessage(hcan_ptr, CAN_RX_FIFO0, &rx_header, rx_data) == HAL_OK) {
-    if (rx_header.StdId == 0x020U && rx_header.DLC >= 3U) {
-      // Kit 1 (Direksiyon + Gaz + Yon): Surus komutu paketi
-      myCar.steering_angle    = rx_data[0]; // 0 - 180 derece
-      myCar.gas               = rx_data[1]; // 0 - 100 %
-      myCar.direction         = rx_data[2]; // 0: stop, 1: ileri, 2: geri
-      myCar.last_rx_kit1_tick = HAL_GetTick(); // Paket geldi, Fail-Safe sayacini tazele
+  while (HAL_CAN_GetRxFifoFillLevel(hcan_ptr, CAN_RX_FIFO0) > 0U) {
+    if (HAL_CAN_GetRxMessage(hcan_ptr, CAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK) {
+      break;
+    }
+
+    if (rx_header.IDE == CAN_ID_STD && rx_header.StdId == CAN_ID_STEER_CMD) {
+      SbwSteerCmdMsg_t cmd;
+      if (SbwProto_UnpackSteerCmd(rx_data, (uint8_t)rx_header.DLC, &cmd)) {
+        /* -1800..+1800 (0.1 deg) -> 0..180 servo derecesi (90 = merkez) */
+        int16_t servo_deg = (int16_t)(90 + (cmd.steer_angle_x10 / 20));
+        if (servo_deg < 0)   { servo_deg = 0; }
+        if (servo_deg > 180) { servo_deg = 180; }
+
+        myCar.steering_angle    = (uint8_t)servo_deg;
+        myCar.gas               = (uint8_t)(cmd.throttle_permille / 10U);
+        myCar.direction         = cmd.direction;
+        myCar.last_rx_kit1_tick = HAL_GetTick();
+      }
     }
   }
 }

@@ -38,8 +38,8 @@ add_executable(${CMAKE_PROJECT_NAME}
         Core/Inc/font5x7.h
         Core/Src/LCD_Dashboard.c
         Core/Inc/LCD_Dashboard.h
-        ../esp32_AI/include/web_client.h
-        ../esp32_AI/src/web_client.cpp)
+        Core/Src/can_comm.c
+        Core/Inc/can_comm.h)
 
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
@@ -56,7 +56,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
-    # Add user defined include paths
+    ../../Ortak
 )
 
 # Add project symbols (macros)
