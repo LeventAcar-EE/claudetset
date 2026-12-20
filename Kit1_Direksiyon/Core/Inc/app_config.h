@@ -20,7 +20,7 @@
 #define WHEEL_GEAR_TEETH        50      /* teeth on wheel-shaft gear   -> MEASURE & UPDATE */ /* [REVIEW] 40 -> 50: gercek disli 50T / 20T (oran 2.5:1), kullanici onayladi */
 #define ENC_GEAR_TEETH          20      /* teeth on encoder-shaft gear -> MEASURE & UPDATE */
 #define STEER_INVERT            0       /* 1 if turning RIGHT gives a NEGATIVE angle   */
-#define STEER_LIMIT_DEG_X10     1350    /* output clamp: +/-135.0 deg                  */ /* [REVIEW] 1800 -> 1350: rehberdeki yazilim araligi +/-135 (mekanik stop +/-150) */
+#define STEER_LIMIT_DEG_X10     1400    /* output clamp: +/-140.0 deg                  */ /* [REVIEW] 1800 -> 1400: yazilim siniri +/-140, mekanik stop +/-150 (10 derece pay) */
 
 /* Encoder push button (re-centre). Debounce = N x task period. */
 #define BTN_DEBOUNCE_TICKS      3U      /* 3 x 10 ms = 30 ms */
