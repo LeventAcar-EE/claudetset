@@ -17,7 +17,7 @@
 /* Steering: HW-040 encoder driven by the wheel shaft through 2 gears  */
 /* ------------------------------------------------------------------ */
 #define ENC_COUNTS_PER_REV      80      /* 20 detents x 4 edges (TIM encoder TI1+TI2) */
-#define WHEEL_GEAR_TEETH        40      /* teeth on wheel-shaft gear   -> MEASURE & UPDATE */
+#define WHEEL_GEAR_TEETH        60      /* teeth on wheel-shaft gear   -> MEASURE & UPDATE */ /* [REVIEW] 40 -> 60: Ortak/ELE417 CAD'de P02_Disli_60T + P03_Disli_20T (oran 3:1). 40 ile aci 1.5 kat buyuk cikiyordu */
 #define ENC_GEAR_TEETH          20      /* teeth on encoder-shaft gear -> MEASURE & UPDATE */
 #define STEER_INVERT            0       /* 1 if turning RIGHT gives a NEGATIVE angle   */
 #define STEER_LIMIT_DEG_X10     1800    /* output clamp: +/-180.0 deg                  */
