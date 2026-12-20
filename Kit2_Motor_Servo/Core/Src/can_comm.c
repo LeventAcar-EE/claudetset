@@ -44,6 +44,12 @@ void CAN_Comm_Init(void)
   if (HAL_CAN_ConfigFilter(&hcan, &can_filter) != HAL_OK) {
     Error_Handler();
   }
+#if HOME_TEST_MODE
+  /* [REVIEW] YENI: Normal modda kart kendi gonderdigi sahte paketi alamaz (bxCAN kendi cercevesini almaz)
+     ve ACK veren baska dugum yoksa hata sayaci artar. Test modunda otomatik Loopback'e al.
+     HAL_CAN_Init sonrasi CAN hala init modunda oldugu icin BTR burada yazilabilir. */
+  hcan.Instance->BTR |= CAN_BTR_LBKM;
+#endif
   if (HAL_CAN_Start(&hcan) != HAL_OK) {
     Error_Handler();
   }
@@ -246,7 +252,9 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
         uint8_t dist  = uart_rx_buf[2];
         uint8_t csum  = uart_rx_buf[3];
 
-        if (csum == (uint8_t)(estop ^ dist)) {
+        // [REVIEW] DEGISTI: estop <= 1 kontrolu eklendi. Mesafe 170 cm (0xAA) iken baslik baytina yanlis
+        // senkron olunca checksum tesaduen tutup estop = 0xAA (sahte acil fren) okunabiliyordu.
+        if ((estop <= 1U) && (csum == (uint8_t)(estop ^ dist))) {
           myCar.emergency_stop    = estop; // 0: normal, 1: acil fren
           myCar.distance_cm       = dist;  // engel mesafesi (cm)
           myCar.last_rx_kit3_tick = HAL_GetTick(); // Kit 3 hayatta, Fail-Safe sayacini tazele
