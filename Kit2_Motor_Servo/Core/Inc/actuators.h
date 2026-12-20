@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* SERVO: 1000 ile 2000 arası değer alabiliyor*/
-/* TIM3 PA6, PA7 pinleriyle kontrol ediliyor  */
+/* TIM3 PA6 (CH1, sol), PA4 (CH2, sag) pinleriyle kontrol ediliyor  */ /* [REVIEW] yorum duzeltildi: PA7 -> PA4 */
 #define Servo_Min_us        1000U //0 derece
 #define Servo_Center_us     1500U //90 derece orta
 #define Servo_Max_us        2000U //180 derece

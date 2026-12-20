@@ -7,7 +7,7 @@ void Actuators_Init(void)
 {
   //PWM kanallarini baslat
   HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1); // PA6 Sol Servo
-  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2); // PA7 Sag Servo
+  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2); // PA4 Sag Servo [REVIEW] yorum duzeltildi: PA7 -> PA4
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1); // PA0 L298N ENA
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2); // PA1 L298N ENB
 
@@ -49,7 +49,7 @@ uint8_t Smooth_Servo(uint8_t target_angle) { //target_angle: 0 - 180 (tekerlekte
   }
 
   TIM3->CCR1 = current_servo_us; //PA6 Sol servo
-  TIM3->CCR2 = current_servo_us; //PA7 Sağ
+  TIM3->CCR2 = current_servo_us; //PA4 Sağ [REVIEW] yorum duzeltildi: PA7 -> PA4
 
   // Mikrosaniye (1000-2000) degerini tekrar dereceye (0-180) cevirip geri dondur
   return (uint8_t)(((uint32_t)(current_servo_us - Servo_Min_us) * 180U) / (Servo_Max_us - Servo_Min_us));
