@@ -16,7 +16,7 @@
 /* ------------------------------------------------------------------ */
 /* Steering: HW-040 encoder driven by the wheel shaft through 2 gears  */
 /* ------------------------------------------------------------------ */
-#define ENC_COUNTS_PER_REV      120     /* 30 detents x 4 edges (TIM encoder TI1+TI2) */ /* [REVIEW] 80 -> 120: rehber HW-040 = 30 tik/tur (300 sayim/simit turu, 1.2 derece/sayim) */
+#define ENC_COUNTS_PER_REV      80      /* 20 detents x 4 edges (TIM encoder TI1+TI2) */
 #define WHEEL_GEAR_TEETH        50      /* teeth on wheel-shaft gear   -> MEASURE & UPDATE */ /* [REVIEW] 40 -> 50: gercek disli 50T / 20T (oran 2.5:1), kullanici onayladi */
 #define ENC_GEAR_TEETH          20      /* teeth on encoder-shaft gear -> MEASURE & UPDATE */
 #define STEER_INVERT            0       /* 1 if turning RIGHT gives a NEGATIVE angle   */
