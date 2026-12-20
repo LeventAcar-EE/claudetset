@@ -3,7 +3,7 @@
 //
 
 #include "LCD_Dashboard.h"
-#include "ST7735.h"
+#include "st7735.h" // [REVIEW] buyuk/kucuk harf dosya adiyla esitlendi (Linux/CI derlemesi icin)
 #include <math.h>
 #include <stdio.h>
 
