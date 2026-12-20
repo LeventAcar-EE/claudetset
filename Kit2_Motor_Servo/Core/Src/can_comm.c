@@ -165,13 +165,22 @@ void CAN_SendTestPacket(void)
   CAN_TxHeaderTypeDef sim_hdr = {0};
   uint32_t sim_mb;
 
-  // Sahte Kit 1 paketi (0x020 - Direksiyon, gaz, yon)
+  // Sahte Kit 1 paketi (0x100 STEER_CMD - Direksiyon, gaz, yon) [REVIEW] yorum 0x020 -> 0x100
   if (HAL_CAN_GetTxMailboxesFreeLevel(&hcan) > 0U) {
-    uint8_t sim_kit1[3] = {test_angle, test_gas, test_dir};
-    sim_hdr.StdId = 0x020U;
+    /* [REVIEW] DEGISTI: eski format (0x020, 3 bayt) filtreye takiliyordu -> fail-safe.
+       Simdi Kit 1 ile ayni STEER_CMD (0x100, 8 bayt, checksum) paketi gonderiliyor. */
+    static uint8_t sim_cnt = 0U;
+    SbwSteerCmdMsg_t sim = {0};
+    sim.steer_angle_x10   = (int16_t)(((int16_t)test_angle - 90) * 20); // 0..180 -> -1800..+1800
+    sim.throttle_permille = (uint16_t)test_gas * 10U;                   // %  -> 0..1000
+    sim.direction         = test_dir;
+    sim.alive_counter     = sim_cnt++;
+    uint8_t sim_kit1[SBW_CAN_DLC_STD];
+    SbwProto_PackSteerCmd(&sim, sim_kit1);
+    sim_hdr.StdId = CAN_ID_STEER_CMD;
     sim_hdr.IDE   = CAN_ID_STD;
     sim_hdr.RTR   = CAN_RTR_DATA;
-    sim_hdr.DLC   = 3U;
+    sim_hdr.DLC   = SBW_CAN_DLC_STD;
     HAL_CAN_AddTxMessage(&hcan, &sim_hdr, sim_kit1, &sim_mb);
   }
 
