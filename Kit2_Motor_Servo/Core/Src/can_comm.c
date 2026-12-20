@@ -6,7 +6,7 @@
 #include "usart.h"
 
 // CAN bus acil durum uyarısı olacagı icin volatile
-volatile DrivingState_t myCar = {90U, 0U, Motor_stop, 0U, 255U, 0U, 0U};
+volatile DrivingState_t myCar = {90U, 0U, Motor_stop, 0U, 255U, 0U, 0U, 0}; // [REVIEW] sona steer_angle_x10 = 0 (merkez) eklendi
 
 /* Kit 3 UART alici tamponu ve durum degiskenleri (1 byte kesme ile paket yakalama) */
 static uint8_t          uart_rx_byte        = 0U;
@@ -206,6 +206,7 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan_ptr)
         if (servo_deg > 180) { servo_deg = 180; }
 
         myCar.steering_angle    = (uint8_t)servo_deg;
+        myCar.steer_angle_x10   = cmd.steer_angle_x10; // [REVIEW] YENI: ham aci, oran main.c'de hiza gore uygulanir
         myCar.gas               = (uint8_t)(cmd.throttle_permille / 10U);
         myCar.direction         = cmd.direction;
         myCar.last_rx_kit1_tick = HAL_GetTick();

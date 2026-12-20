@@ -27,6 +27,8 @@
 /* USER CODE BEGIN Includes */
 #include "actuators.h" // Servo ve TT motor surucu modulu
 #include "can_comm.h"  // CAN haberlesme ve kesme modulu
+#include "speed_sensor.h" // [REVIEW] YENI: hiz kaynagi (FC-33 veya gazdan tahmin)
+#include "steer_ratio.h"  // [REVIEW] YENI: hiza bagli degisken direksiyon orani
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -99,6 +101,7 @@ int main(void)
   Actuators_Init(); // PWM kanallarini baslat, servolari 90 dereceye al, motorlari durdur
   CAN_Comm_Init();  // CAN filtresini ve RX0 kesmesini aktif et
   UART_Comm_Init(); // Kit 3'ten gelecek 4 byte UART paketleri icin USART1 kesmesini baslat
+  SpeedSensor_Init(); // [REVIEW] YENI: FC-33 (PB6 EXTI) veya gazdan hiz tahmini baslat
 
   // 5 ms periyot takibi icin ilk zaman damgasi
   uint32_t last_servo_tick = HAL_GetTick();
@@ -134,7 +137,11 @@ int main(void)
       CAN_Comm_GetState(&local_car);
 
       // Direksiyon servosunu hedef aciya yumusakca yaklastir ve anlik aciyi kaydet
-      current_angle = Smooth_Servo(local_car.steering_angle);
+      // [REVIEW] DEGISTI: eskiden Smooth_Servo(local_car.steering_angle) -> sabit 4:1 oran.
+      // Simdi hiz olculur/tahmin edilir, orana cevrilir ve servo komutu buna gore hesaplanir.
+      SpeedSensor_Update(now, applied_speed);
+      uint16_t steer_ratio_x10 = SteerRatio_GetX10(SpeedSensor_GetPermille());
+      current_angle = Smooth_Servo(SteerRatio_ToServoCmd(local_car.steer_angle_x10, steer_ratio_x10));
 
       // Acil fren aktifse motoru aninda durdur, 200 ms paket gelmediyse Fail-Safe'e gec, degilse sur
       if (local_car.emergency_stop != 0U) {

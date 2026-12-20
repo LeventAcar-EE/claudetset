@@ -21,6 +21,7 @@ typedef struct {
   uint8_t  distance_cm;       // 0-255 cm engel mesafesi (Kit 3 -> UART Byte 2)
   uint32_t last_rx_kit1_tick; // Son 0x020 (Kit 1) paketinin gelis zamani.
   uint32_t last_rx_kit3_tick; // Son UART (Kit 3) paketinin gelis zamani.
+  int16_t  steer_angle_x10;   // [REVIEW] YENI: Kit 1'in ham simit acisi (0.1 derece, + = sag). Degisken oran icin gerekli.
 } DrivingState_t;
 
 // CAN bus acil durum uyarısı olacagı icin volatile.
