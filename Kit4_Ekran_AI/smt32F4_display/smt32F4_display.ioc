@@ -2,13 +2,15 @@
 CAD.formats=
 CAD.pinconfig=
 CAD.provider=
+CAN1.ABOM=ENABLE
 CAN1.BS1=CAN_BS1_13TQ
 CAN1.BS2=CAN_BS2_2TQ
 CAN1.CalculateBaudRate=500000
 CAN1.CalculateTimeBit=2000
 CAN1.CalculateTimeQuantum=125.0
-CAN1.IPParameters=CalculateTimeQuantum,CalculateTimeBit,CalculateBaudRate,Prescaler,BS1,BS2,Mode
+CAN1.IPParameters=CalculateTimeQuantum,CalculateTimeBit,CalculateBaudRate,Prescaler,BS1,BS2,Mode,ABOM,NART
 CAN1.Mode=CAN_MODE_NORMAL
+CAN1.NART=ENABLE
 CAN1.Prescaler=5
 File.Version=6
 GPIO.groupedBy=Group By Peripherals
