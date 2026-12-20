@@ -12,6 +12,7 @@ typedef struct
 {
     uint16_t raw;        /* averaged ADC value (after THR_INVERT) - use for calibration */
     uint16_t permille;   /* 0..1000 = 0.0..100.0 %                                       */
+    uint8_t  fault;      /* [REVIEW] YENI: 1 = raw pencere disinda (kablo kopuk), permille = 0 */
 } ThrottleData_t;
 
 HAL_StatusTypeDef Throttle_Init(ADC_HandleTypeDef *hadc, TIM_HandleTypeDef *htim_trigger);

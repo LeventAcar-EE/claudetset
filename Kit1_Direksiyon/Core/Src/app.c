@@ -127,14 +127,14 @@ static void Can_PublishDriverInput(void)
     uint8_t payload[SBW_CAN_DLC_STD];
 
     msg.steer_angle_x10   = s_steer.angle_x10;
-    msg.throttle_permille = s_sensor_ok ? s_thr.permille : 0U;   /* fail-safe: no throttle */
+    msg.throttle_permille = (s_sensor_ok && !s_thr.fault) ? s_thr.permille : 0U;   /* fail-safe: no throttle */ /* [REVIEW] kablo kopuk ise de 0 */
     msg.direction         = (msg.throttle_permille > 20U) ? SBW_DIR_FORWARD : SBW_DIR_STOP;
     msg.flags             = 0U;
     msg.alive_counter     = s_tx_counter++;
 
     if (s_btn_pressed)     { msg.flags |= SBW_CMD_FLAG_BTN_ZERO; }
     if (s_steer.at_limit)  { msg.flags |= SBW_CMD_FLAG_STEER_LIMIT; }
-    if (!s_sensor_ok)      { msg.flags |= SBW_CMD_FLAG_SENSOR_FAULT; }
+    if (!s_sensor_ok || s_thr.fault) { msg.flags |= SBW_CMD_FLAG_SENSOR_FAULT; } /* [REVIEW] kablo kopmasi da bit2 */
 
     SbwProto_PackSteerCmd(&msg, payload);
     (void)CanComm_Send(CAN_ID_STEER_CMD, payload, SBW_CAN_DLC_STD);
@@ -195,7 +195,7 @@ static void Debug_Print(void)
                      s_thr.raw, s_thr.permille / 10U, s_thr.permille % 10U,
                      (unsigned long)CanComm_TxFailCount(), (unsigned long)s_rx_frames,
                      CanComm_IsBusOff() ? " BUSOFF" : "",
-                     s_sensor_ok ? "" : " SENSOR_FAULT");
+                     (s_sensor_ok && !s_thr.fault) ? "" : " SENSOR_FAULT"); /* [REVIEW] kablo kopmasi da gosterilir */
 
     if (n > 0)
     {

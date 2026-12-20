@@ -46,4 +46,16 @@ void Throttle_Read(ThrottleData_t *out)
 
     out->raw      = raw;
     out->permille = (uint16_t)((pos * (int32_t)THR_MAX_PERMILLE) / span);
+
+    /* [REVIEW] YENI: kablo kopma algilama (rehberdeki R1/R2 pencere tasarimi). Ham ADC degerine bakilir
+       (THR_INVERT oncesi), cunku kopuk kablo fiziksel olarak 0 V ya da besleme tarafina gider. */
+    static uint8_t s_out_cnt = 0U;
+    uint16_t phys = (uint16_t)(sum / THR_ADC_SAMPLES);
+    if ((phys < THR_FAULT_RAW_LOW) || (phys > THR_FAULT_RAW_HIGH)) {
+        if (s_out_cnt < THR_FAULT_DEBOUNCE) { s_out_cnt++; }
+    } else {
+        s_out_cnt = 0U;
+    }
+    out->fault = (uint8_t)(s_out_cnt >= THR_FAULT_DEBOUNCE);
+    if (out->fault) { out->permille = 0U; }
 }
