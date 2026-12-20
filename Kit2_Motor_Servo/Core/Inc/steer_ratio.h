@@ -7,7 +7,8 @@
  *    Yuksek hiz -> buyuk oran (ornek 8:1): ayni cevirme tekerlegi az dondurur, arac stabil.
  *  Aradaki hizlarda oran dogrusal (lineer) olarak degisir.
  *
- *  Eski sabit oran 4:1 idi (simit +/-180 derece -> tekerlek +/-45 derece).
+ *  Eski sabit oran 4:1 idi (simit +/-180 derece -> tekerlek +/-45 derece). Rehberde simit araligi +/-135
+ *  oldugu icin sabit oran 3:1 alindi (+/-135 -> +/-45, tam kilit korunur).
  *  STEER_VARIABLE_RATIO_ENABLE = 0 yapilirsa eski sabit oran davranisina donulur.
  */
 #ifndef INC_STEER_RATIO_H_
@@ -17,7 +18,7 @@
 
 #define STEER_VARIABLE_RATIO_ENABLE  1
 
-#define STEER_RATIO_FIXED_X10        40U    /* eski sabit oran 4.0:1 (ENABLE = 0 iken)    */
+#define STEER_RATIO_FIXED_X10        30U    /* sabit oran 3.0:1 (ENABLE = 0 iken): Kit1 +/-135 -> tekerlek +/-45 */
 #define STEER_RATIO_LOW_X10          30U    /* 3.0:1  -> dusuk hizda                      */
 #define STEER_RATIO_HIGH_X10         80U    /* 8.0:1  -> yuksek hizda                     */
 #define STEER_SPEED_LOW_PERMILLE     100U   /* %10 hizin altinda: LOW oran                */
