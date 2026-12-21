@@ -36,6 +36,10 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define SPEED_DISK_SLOTS      20U     /* Enkoder diskindeki delik/yarık sayısı */
+#define SPEED_CALC_PERIOD_MS  500U    /* 500 ms'de bir RPM / km/h hesabı */
+#define SPEED_DEBOUNCE_MS     4U      /* Elektriksel gürültü filtresi */
+#define WHEEL_DIAMETER_M      0.065f  /* Tekerlek çapı (metre, örn. 6.5 cm TT tekerlek) */
 
 /* USER CODE END PD */
 
@@ -47,6 +51,11 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
+
+static volatile uint32_t g_speed_pulse_count = 0U;
+static volatile uint32_t g_last_pulse_tick   = 0U;
+static volatile uint32_t g_measured_rpm      = 0U;
+static volatile uint8_t  g_measured_kmh      = 0U;
 
 /* USER CODE END PV */
 
@@ -110,6 +119,8 @@ int main(void)
   uint8_t  applied_speed   = 0U;
   uint8_t  sys_status      = 0U;
 
+  uint32_t last_speed_tick = HAL_GetTick();
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -158,11 +169,34 @@ int main(void)
       }
     }
 
+    // 2) Her 500 ms'de bir LM393 darbe sayısından RPM ve km/h hesapla
+    if ((now - last_speed_tick) >= SPEED_CALC_PERIOD_MS) {
+      uint32_t elapsed_ms = now - last_speed_tick;
+      last_speed_tick = now;
+
+      uint32_t primask = __get_PRIMASK();
+      __disable_irq();
+      uint32_t pulses = g_speed_pulse_count;
+      g_speed_pulse_count = 0U;
+      __set_PRIMASK(primask);
+
+      /* RPM = (darbe / delik_sayisi) * (60000 / gecen_sure_ms) */
+      uint32_t rpm = (pulses * 60000U) / (SPEED_DISK_SLOTS * elapsed_ms);
+      g_measured_rpm = rpm;
+
+      /* km/h = RPM * (pi * cap_m) * (60 / 1000) */
+      float kmh_f = (float)rpm * 3.1415926f * WHEEL_DIAMETER_M * 0.06f;
+      if (kmh_f > 255.0f) {
+        kmh_f = 255.0f;
+      }
+      g_measured_kmh = (uint8_t)(kmh_f + 0.5f);
+    }
+
     // Her 50 ms'de bir 0x030 telemetri yayini (evde test modunda sahte 0x020 ve 0x010 dahil)
     if ((now - last_tx_tick) >= Telemetry_Period_ms) {
       last_tx_tick = now;
       CAN_SendTestPacket();
-      CAN_SendTelemetry(applied_speed, current_angle, sys_status);
+      CAN_SendTelemetry((uint8_t)g_measured_kmh, current_angle, sys_status);
     }
   }
   /* USER CODE END 3 */
@@ -218,6 +252,17 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  if (GPIO_Pin == SPEED_SENSOR_Pin) {
+    uint32_t now = HAL_GetTick();
+    if ((now - g_last_pulse_tick) >= SPEED_DEBOUNCE_MS) {
+      g_last_pulse_tick = now;
+      g_speed_pulse_count++;
+    }
+  }
+}
 
 /* USER CODE END 4 */
 

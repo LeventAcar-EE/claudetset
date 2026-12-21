@@ -17,14 +17,34 @@ static uint8_t          s_cnt_safety  = 0U;
 static uint8_t          s_cnt_drive   = 0U;
 static uint8_t          s_cnt_tlm     = 0U;
 static uint8_t          s_tlm_div     = 0U;
-
-#if HOME_TEST_MODE //evde test ederken üzeirnde oynanacak test sayıları (home test mode: 1)
+#if HOME_TEST_MODE
 volatile uint8_t test_angle = 90U; // (0 - 180)
 volatile uint8_t test_gas   = 0U;  // (0 - 100)%
 volatile uint8_t test_dir   = 0U;  // 0: Serbest Dur, 1: Ileri, 2: Geri
 volatile uint8_t test_estop = 0U;  // 0: Normal, 1: Acil Fren
 volatile uint8_t test_dist  = 50U; // (0 - 255 cm)
 #endif
+
+/* Kit2_Motor_Servo/Core/Src/can_comm.c -> CAN_SendTestPacket() */
+void CAN_SendTestPacket(void)
+{
+#if HOME_TEST_MODE
+  // Kit 1 ve Kit 3 bagli degilken Fail-Safe'e dusmemesi ve
+  // Live Expressions'tan (PC) test_gas/test_dir/test_angle ile surebilmek icin:
+  uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+  myCar.steering_angle    = test_angle;
+  myCar.gas               = test_gas;
+  myCar.direction         = test_dir;
+  myCar.last_rx_kit1_tick = HAL_GetTick();
+
+  myCar.emergency_stop    = test_estop;
+  myCar.distance_cm       = test_dist;
+  myCar.last_rx_kit3_tick = HAL_GetTick();
+  kit3_bridge_pending     = 1U;
+  __set_PRIMASK(primask);
+#endif
+}
 
 /* CAN filtresini açar, hatti baslatir ve RX0 kesmesini aktif eder */
 void CAN_Comm_Init(void)
@@ -144,7 +164,7 @@ void CAN_SendTelemetry(uint8_t applied_speed, uint8_t servo_angle, uint8_t sys_s
     s_tlm_div = 0U;
 
     SbwTelemetryMsg_t tlm = {0};
-    tlm.speed_kmh        = SbwProto_SpeedPctToKmh(applied_speed);
+    tlm.speed_kmh        = applied_speed; /* Artık doğrudan ölçülen km/h geliyor */
     tlm.obstacle_dist_cm = myCar.distance_cm;
     tlm.motor_direction  = myCar.direction;
     tlm.status_flags     = 0U;
@@ -159,32 +179,7 @@ void CAN_SendTelemetry(uint8_t applied_speed, uint8_t servo_angle, uint8_t sys_s
 }
 
 /* HOME_TEST_MODE = 1 iken calisir. Kit 1 (0x020) ve Kit 3 (UART) varmis gibi sahte veri basar */
-void CAN_SendTestPacket(void)
-{
-#if HOME_TEST_MODE
-  CAN_TxHeaderTypeDef sim_hdr = {0};
-  uint32_t sim_mb;
 
-  // Sahte Kit 1 paketi (0x020 - Direksiyon, gaz, yon)
-  if (HAL_CAN_GetTxMailboxesFreeLevel(&hcan) > 0U) {
-    uint8_t sim_kit1[3] = {test_angle, test_gas, test_dir};
-    sim_hdr.StdId = 0x020U;
-    sim_hdr.IDE   = CAN_ID_STD;
-    sim_hdr.RTR   = CAN_RTR_DATA;
-    sim_hdr.DLC   = 3U;
-    HAL_CAN_AddTxMessage(&hcan, &sim_hdr, sim_kit1, &sim_mb);
-  }
-
-  // Sahte Kit 3 UART verisi (Evde Kit 3 bagli degilken Fail-Safe'e dusmemesi icin)
-  uint32_t primask = __get_PRIMASK();
-  __disable_irq();
-  myCar.emergency_stop    = test_estop;
-  myCar.distance_cm       = test_dist;
-  myCar.last_rx_kit3_tick = HAL_GetTick();
-  kit3_bridge_pending     = 1U;
-  __set_PRIMASK(primask);
-#endif
-}
 
 /* CAN hattindan yeni paket geldiginde donanim tarafindan otomatik cagrilarak kesme (ISR) calistirir */
 void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan_ptr)

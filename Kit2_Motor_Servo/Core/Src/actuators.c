@@ -7,7 +7,7 @@ void Actuators_Init(void)
 {
   //PWM kanallarini baslat
   HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1); // PA6 Sol Servo
-  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2); // PA7 Sag Servo
+  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2); // PA4 Sag Servo
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1); // PA0 L298N ENA
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2); // PA1 L298N ENB
 
