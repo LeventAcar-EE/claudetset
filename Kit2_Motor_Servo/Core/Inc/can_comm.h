@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* Evde test icin 1, fiziksel hat icin 0 */
-#define HOME_TEST_MODE      0U
+#define HOME_TEST_MODE      1U  /* [TEST] Test_Kit2_Kit4 dalinda 1: Kit1/Kit3 yokken PC/Live Expressions ile surulur */
 
 /* CAN haberlesme ve guvenlik sureleri */
 #define Telemetry_Period_ms 50U   // kit 4 e 0x030 paketi gönderme frekansı
@@ -28,11 +28,12 @@ typedef struct {
 extern volatile DrivingState_t myCar;
 
 #if HOME_TEST_MODE //evde test ederken değiştirilecek değerler
-extern volatile uint8_t test_angle;
-extern volatile uint8_t test_gas;
-extern volatile uint8_t test_dir;
-extern volatile uint8_t test_estop;
-extern volatile uint8_t test_dist;
+extern volatile int16_t  test_steer_deg;          /* [TEST] simit acisi, derece (-140..+140, + = sag)      */
+extern volatile int8_t   test_speed;              /* [TEST] gaz %, + ileri / - geri / 0 dur (-100..+100)   */
+extern volatile uint8_t  test_force_fixed_ratio;  /* [TEST] 1: hizdan bagimsiz sabit 3.1:1 oran            */
+extern volatile uint8_t  test_estop;
+extern volatile uint8_t  test_dist;
+extern volatile uint32_t dbg_rx_kit1_count;       /* [TEST] Kit2'nin aldigi gecerli 0x100 sayisi           */
 #endif
 
 /* CAN ve UART modulunun disariya actigi fonksiyonlar */

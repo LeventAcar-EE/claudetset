@@ -29,6 +29,7 @@
 #include "can_comm.h"  // CAN haberlesme ve kesme modulu
 #include "speed_sensor.h" // [REVIEW] YENI: hiz kaynagi (FC-33 veya gazdan tahmin)
 #include "steer_ratio.h"  // [REVIEW] YENI: hiza bagli degisken direksiyon orani
+#include "test_console.h" // [TEST] YENI: PC'den hiz/aci girisi + Live Expressions degiskenleri
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -102,6 +103,9 @@ int main(void)
   CAN_Comm_Init();  // CAN filtresini ve RX0 kesmesini aktif et
   UART_Comm_Init(); // Kit 3'ten gelecek 4 byte UART paketleri icin USART1 kesmesini baslat
   SpeedSensor_Init(); // [REVIEW] YENI: FC-33 (PB6 EXTI) veya gazdan hiz tahmini baslat
+#if HOME_TEST_MODE
+  TestConsole_Init(); // [TEST] YENI: USART2 (ST-Link sanal COM) 115200 komut satiri
+#endif
 
   // 5 ms periyot takibi icin ilk zaman damgasi
   uint32_t last_servo_tick = HAL_GetTick();
@@ -128,6 +132,10 @@ int main(void)
     // Kit 3'ten UART ile yeni veri geldiyse vakit kaybetmeden CAN 0x010 (Kit 4) hattina bas
     CAN_Bridge_Kit3_Process();
 
+#if HOME_TEST_MODE
+    TestConsole_Process(now); // [TEST] YENI: PC komutlarini oku, 200 ms durum satiri bas
+#endif
+
     // 1) Her 5 ms'de bir servo + motor + Fail-Safe kontrolu
     if ((now - last_servo_tick) >= Servo_Period_ms) {
       last_servo_tick = now;
@@ -141,7 +149,13 @@ int main(void)
       // Simdi hiz olculur/tahmin edilir, orana cevrilir ve servo komutu buna gore hesaplanir.
       SpeedSensor_Update(now, applied_speed);
       uint16_t steer_ratio_x10 = SteerRatio_GetX10(SpeedSensor_GetPermille());
+#if HOME_TEST_MODE
+      if (test_force_fixed_ratio != 0U) { steer_ratio_x10 = STEER_RATIO_FIXED_X10; } // [TEST] YENI: sabit 3.1:1
+      uint8_t servo_cmd = SteerRatio_ToServoCmd(local_car.steer_angle_x10, steer_ratio_x10); // [TEST] komut ayri degiskene alindi
+      current_angle = Smooth_Servo(servo_cmd);
+#else
       current_angle = Smooth_Servo(SteerRatio_ToServoCmd(local_car.steer_angle_x10, steer_ratio_x10));
+#endif
 
       // Acil fren aktifse motoru aninda durdur, 200 ms paket gelmediyse Fail-Safe'e gec, degilse sur
       if (local_car.emergency_stop != 0U) {
@@ -163,6 +177,13 @@ int main(void)
         }
         sys_status = 0U; // Normal
       }
+
+#if HOME_TEST_MODE
+      // [TEST] YENI: Live Expressions / terminal icin dbg_ degiskenlerini guncelle
+      uint8_t motor_dir = (sys_status == 1U) ? 3U : ((sys_status == 2U) ? 0U : local_car.direction);
+      TestConsole_UpdateDebug(local_car.steer_angle_x10, SpeedSensor_GetPermille(), steer_ratio_x10,
+                              servo_cmd, motor_dir, applied_speed, sys_status);
+#endif
     }
 
     // Her 50 ms'de bir 0x030 telemetri yayini (evde test modunda sahte 0x020 ve 0x010 dahil)

@@ -19,9 +19,11 @@ static uint8_t          s_cnt_tlm     = 0U;
 static uint8_t          s_tlm_div     = 0U;
 
 #if HOME_TEST_MODE //evde test ederken üzeirnde oynanacak test sayıları (home test mode: 1)
-volatile uint8_t test_angle = 90U; // (0 - 180)
-volatile uint8_t test_gas   = 0U;  // (0 - 100)%
-volatile uint8_t test_dir   = 0U;  // 0: Serbest Dur, 1: Ileri, 2: Geri
+/* [TEST] DEGISTI: test_angle (0..180) / test_gas / test_dir yerine dogrudan derece ve isaretli hiz */
+volatile int16_t  test_steer_deg         = 0;  // simit acisi derece (-140..+140, + = sag)
+volatile int8_t   test_speed             = 0;  // gaz % (-100..+100): + ileri, - geri, 0 dur
+volatile uint8_t  test_force_fixed_ratio = 0U; // 1: sabit 3.1:1 oran (hiz etkisiz)
+volatile uint32_t dbg_rx_kit1_count      = 0U; // gecerli 0x100 sayaci (CAN yolu calisiyor mu?)
 volatile uint8_t test_estop = 0U;  // 0: Normal, 1: Acil Fren
 volatile uint8_t test_dist  = 50U; // (0 - 255 cm)
 #endif
@@ -177,9 +179,16 @@ void CAN_SendTestPacket(void)
        Simdi Kit 1 ile ayni STEER_CMD (0x100, 8 bayt, checksum) paketi gonderiliyor. */
     static uint8_t sim_cnt = 0U;
     SbwSteerCmdMsg_t sim = {0};
-    sim.steer_angle_x10   = (int16_t)(((int16_t)test_angle - 90) * 20); // 0..180 -> -1800..+1800
-    sim.throttle_permille = (uint16_t)test_gas * 10U;                   // %  -> 0..1000
-    sim.direction         = test_dir;
+    /* [TEST] DEGISTI: simit acisi derece cinsinden, Kit1 yazilim siniri +/-140 ile kirpilir */
+    int16_t steer_deg = test_steer_deg;
+    if (steer_deg >  140) { steer_deg =  140; }
+    if (steer_deg < -140) { steer_deg = -140; }
+    int16_t spd = test_speed;
+    if (spd >  100) { spd =  100; }
+    if (spd < -100) { spd = -100; }
+    sim.steer_angle_x10   = (int16_t)(steer_deg * 10);                       // derece -> 0.1 derece
+    sim.throttle_permille = (uint16_t)((spd < 0) ? -spd : spd) * 10U;        // %  -> 0..1000
+    sim.direction         = (spd > 0) ? 1U : ((spd < 0) ? 2U : 0U);          // 1 ileri, 2 geri, 0 dur
     sim.alive_counter     = sim_cnt++;
     uint8_t sim_kit1[SBW_CAN_DLC_STD];
     SbwProto_PackSteerCmd(&sim, sim_kit1);
@@ -225,6 +234,9 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan_ptr)
         myCar.gas               = (uint8_t)(cmd.throttle_permille / 10U);
         myCar.direction         = cmd.direction;
         myCar.last_rx_kit1_tick = HAL_GetTick();
+#if HOME_TEST_MODE
+        dbg_rx_kit1_count++; // [TEST] YENI
+#endif
       }
     }
   }
