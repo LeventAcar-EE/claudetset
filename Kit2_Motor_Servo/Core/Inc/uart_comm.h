@@ -1,8 +1,9 @@
 /**
  * @file    uart_comm.h
- * @brief   Kit 2 (STM32F303RE) merkezi UART haberlesme modulu.
- *          - USART1 (PA9/PA10) : Kit 3 -> Kit 2 (mevcut 4 byte paket)
- *          - UART5  (PC12/PD2) : Kit 2 <-> Kit 4 (uart_protocol.h cercevesi)
+ * @brief   Kit 2 (STM32F303RE) merkezi UART haberlesme modulu (115200 bps, 8N1).
+ *          - USART3 (PB10/PB11) : Kit 1 <-> Kit 2 (uart_protocol.h cercevesi)
+ *          - UART4  (PC10/PC11) : Kit 3 -> Kit 2  (mevcut 4 byte paket)
+ *          - UART5  (PC12/PD2)  : Kit 2 <-> Kit 4 (uart_protocol.h cercevesi)
  */
 #ifndef UART_COMM_H
 #define UART_COMM_H

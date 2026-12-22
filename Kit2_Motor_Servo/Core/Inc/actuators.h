@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-/* SERVO (MG996R): 500-2500 us tam 180 derece donanim araligi (TIM3 PA6, PA4) */
+/* SERVO (MG996R): 500-2500 us tam 180 derece donanim araligi (TIM3 PA6, PA7) */
 #define Servo_HW_Min_us     500U  // 0 derece donanim alt siniri
 #define Servo_Center_us     1500U // 90 derece orta (duz)
 #define Servo_HW_Max_us     2500U // 180 derece donanim ust siniri

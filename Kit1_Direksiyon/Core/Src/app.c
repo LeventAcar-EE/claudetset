@@ -1,28 +1,28 @@
 /**
  * @file    app.c
- * @brief   Kit1 application: read wheel + pedal every 10 ms, publish on CAN.
+ * @brief   Kit1 application: read wheel + pedal every 10 ms, publish on USART3 (Kit 2).
  *
  *  Flow (cooperative, non-blocking super-loop):
- *    every 10 ms  : button debounce -> steering -> throttle -> CAN DRIVER_INPUT frame
- *    every 100 ms : UART debug line (interrupt-driven, never blocks)
- *    always       : drain CAN RX queue, drive status LED
+ *    every 10 ms  : button debounce -> steering -> throttle -> UART STEER_CMD (0x20, 20 ms)
+ *    every 100 ms : UART2 debug line (interrupt-driven, never blocks)
+ *    always       : drain USART3 RX queue, drive status LED
  */
 #include "app.h"
 #include "app_config.h"
 #include "steering.h"
 #include "throttle.h"
-#include "can_comm.h"
-#include "../../../Ortak/can_protocol.h"
+#include "uart_comm.h"
+#include "../../../Ortak/uart_protocol.h"
 
 #include <stdio.h>
 
-#define LED_PERIOD_OK_MS     500U   /* slow blink = everything fine      */
-#define LED_PERIOD_ERR_MS    100U   /* fast blink = init failed / bus off */
+#define LED_PERIOD_OK_MS     500U   /* slow blink = everything fine */
+#define LED_PERIOD_ERR_MS    100U   /* fast blink = init failed     */
 
 /* ---------------- private state ---------------- */
 static AppHandles_t   s_h;
 static uint8_t        s_sensor_ok = 0U;
-static uint8_t        s_can_ok    = 0U;
+static uint8_t        s_comm_ok   = 0U;
 
 static SteeringData_t s_steer;
 static ThrottleData_t s_thr;
@@ -39,8 +39,8 @@ static uint32_t       s_t_task, s_t_debug, s_t_led;
 /* ---------------- private functions ---------------- */
 static void Task_10ms(void);
 static void Button_Update(void);
-static void Can_PublishDriverInput(void);
-static void Can_ProcessRx(void);
+static void Uart_PublishDriverInput(void);
+static void Uart_ProcessRx(void);
 static void Led_Update(uint32_t now);
 static void Debug_Print(void);
 
@@ -52,7 +52,7 @@ void App_Init(const AppHandles_t *handles)
     uint8_t enc_ok = (Steering_Init(s_h.htim_encoder) == HAL_OK);
     uint8_t thr_ok = (Throttle_Init(s_h.hadc_throttle, s_h.htim_adc_trig) == HAL_OK);
     s_sensor_ok = (uint8_t)(enc_ok && thr_ok);
-    s_can_ok    = (CanComm_Init(s_h.hcan) == HAL_OK);
+    s_comm_ok   = (UartComm_Init(s_h.huart_kit2) == HAL_OK);
 
     uint32_t now = HAL_GetTick();
     s_t_task = s_t_debug = s_t_led = now;
@@ -76,7 +76,7 @@ void App_Run(void)
     }
 #endif
 
-    Can_ProcessRx();
+    Uart_ProcessRx();
     Led_Update(now);
 }
 
@@ -87,13 +87,13 @@ static void Task_10ms(void)
     Steering_Read(&s_steer);
     Throttle_Read(&s_thr);
 
-    if (s_can_ok)
+    if (s_comm_ok)
     {
         s_tx_div++;
-        if (s_tx_div >= 2U) /* 2 x 10 ms = 20 ms periyot (0x100) */
+        if (s_tx_div >= 2U) /* 2 x 10 ms = 20 ms periyot (0x20) */
         {
             s_tx_div = 0U;
-            Can_PublishDriverInput();
+            Uart_PublishDriverInput();
         }
     }
 }
@@ -121,10 +121,10 @@ static void Button_Update(void)
     }
 }
 
-static void Can_PublishDriverInput(void)
+static void Uart_PublishDriverInput(void)
 {
     SbwSteerCmdMsg_t msg;
-    uint8_t payload[SBW_CAN_DLC_STD];
+    uint8_t payload[SBW_STD_PAYLOAD_LEN];
 
     msg.steer_angle_x10   = s_steer.angle_x10;
     msg.throttle_permille = s_sensor_ok ? s_thr.permille : 0U;   /* fail-safe: no throttle */
@@ -137,24 +137,24 @@ static void Can_PublishDriverInput(void)
     if (!s_sensor_ok)      { msg.flags |= SBW_CMD_FLAG_SENSOR_FAULT; }
 
     SbwProto_PackSteerCmd(&msg, payload);
-    (void)CanComm_Send(CAN_ID_STEER_CMD, payload, SBW_CAN_DLC_STD);
+    (void)UartComm_SendFrame(UART_MSG_STEER_CMD, payload, SBW_STD_PAYLOAD_LEN);
 }
 
-/* Messages coming FROM other kits are handled here. */
-static void Can_ProcessRx(void)
+/* Messages coming FROM Kit 2 are handled here. */
+static void Uart_ProcessRx(void)
 {
-    CanFrame_t f;
-    while (CanComm_Receive(&f))
+    UartRxFrame_t f;
+    while (UartComm_Receive(&f))
     {
         s_rx_frames++;
         switch (f.id)
         {
-            case CAN_ID_SAFETY_EMERGENCY:
-                (void)SbwProto_UnpackSafety(f.data, f.dlc, &s_rx_safety);
+            case UART_MSG_SAFETY:
+                (void)SbwProto_UnpackSafety(f.data, f.len, &s_rx_safety);
                 break;
 
-            case CAN_ID_DRIVE_FB:
-                (void)SbwProto_UnpackDriveFb(f.data, f.dlc, &s_rx_drive_fb);
+            case UART_MSG_DRIVE_FB:
+                (void)SbwProto_UnpackDriveFb(f.data, f.len, &s_rx_drive_fb);
                 break;
 
             default:
@@ -165,7 +165,7 @@ static void Can_ProcessRx(void)
 
 static void Led_Update(uint32_t now)
 {
-    uint8_t  healthy = (uint8_t)(s_sensor_ok && s_can_ok && !CanComm_IsBusOff());
+    uint8_t  healthy = (uint8_t)(s_sensor_ok && s_comm_ok);
     uint32_t period  = healthy ? LED_PERIOD_OK_MS : LED_PERIOD_ERR_MS;
 
     if ((now - s_t_led) >= period)
@@ -190,11 +190,10 @@ static void Debug_Print(void)
     int16_t aa = (a < 0) ? (int16_t)-a : a;
 
     int n = snprintf(buf, sizeof(buf),
-                     "STR cnt=%ld ang=%c%d.%d | THR raw=%u %u.%u%% | CAN txfail=%lu rx=%lu%s%s\r\n",
-                     (long)s_steer.raw_counts, sg, aa / 10, aa % 10,
+                     "STR cnt=%ld ang=%c%d.%d cmd=%u | THR raw=%u %u.%u%% | UART3 txfail=%lu rx=%lu%s\r\n",
+                     (long)s_steer.raw_counts, sg, aa / 10, aa % 10, (unsigned)s_steer.servo_cmd_deg,
                      s_thr.raw, s_thr.permille / 10U, s_thr.permille % 10U,
-                     (unsigned long)CanComm_TxFailCount(), (unsigned long)s_rx_frames,
-                     CanComm_IsBusOff() ? " BUSOFF" : "",
+                     (unsigned long)UartComm_TxFailCount(), (unsigned long)s_rx_frames,
                      s_sensor_ok ? "" : " SENSOR_FAULT");
 
     if (n > 0)

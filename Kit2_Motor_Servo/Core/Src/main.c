@@ -25,7 +25,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "actuators.h" // Servo ve TT motor surucu modulu
-#include "uart_comm.h" // UART haberlesme (USART1 Kit3, UART5 Kit4)
+#include "uart_comm.h" // UART haberlesme (USART3 Kit1, UART4 Kit3, UART5 Kit4)
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -100,12 +100,13 @@ int main(void)
   MX_GPIO_Init();
   MX_TIM2_Init();
   MX_TIM3_Init();
-  MX_USART1_UART_Init();
+  MX_USART3_UART_Init();
+  MX_UART4_Init();
   MX_UART5_Init();
   /* USER CODE BEGIN 2 */
 
   Actuators_Init(); // PWM kanallarini baslat, servolari 90 dereceye al, motorlari durdur
-  UartComm_Init();  // USART1 (Kit 3) ve UART5 (Kit 4) kesmelerini baslat
+  UartComm_Init();  // USART3 (Kit 1), UART4 (Kit 3) ve UART5 (Kit 4) kesmelerini baslat
 
   // 5 ms periyot takibi icin ilk zaman damgasi
   uint32_t last_servo_tick = HAL_GetTick();
@@ -131,7 +132,7 @@ int main(void)
 
       uint32_t now = HAL_GetTick();
 
-      // Kit 3'ten UART1 ile yeni veri geldiyse vakit kaybetmeden UART5 (0x10 -> Kit 4) hattina bas
+      // Kit 3'ten UART4 ile yeni veri geldiyse vakit kaybetmeden UART5 (0x10 -> Kit 4) hattina bas
       UartComm_BridgeKit3_Process();
 
       // 1) Her 5 ms'de bir servo + motor + Fail-Safe kontrolu
@@ -238,9 +239,10 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
-  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_USART1|RCC_PERIPHCLK_UART5
-                              |RCC_PERIPHCLK_TIM2|RCC_PERIPHCLK_TIM34;
-  PeriphClkInit.Usart1ClockSelection = RCC_USART1CLKSOURCE_PCLK2;
+  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_USART3|RCC_PERIPHCLK_UART4
+                              |RCC_PERIPHCLK_UART5|RCC_PERIPHCLK_TIM2|RCC_PERIPHCLK_TIM34;
+  PeriphClkInit.Usart3ClockSelection = RCC_USART3CLKSOURCE_PCLK1;
+  PeriphClkInit.Uart4ClockSelection = RCC_UART4CLKSOURCE_PCLK1;
   PeriphClkInit.Uart5ClockSelection = RCC_UART5CLKSOURCE_PCLK1;
   PeriphClkInit.Tim2ClockSelection = RCC_TIM2CLK_HCLK;
   PeriphClkInit.Tim34ClockSelection = RCC_TIM34CLK_HCLK;

@@ -4,6 +4,10 @@
  *          small ring buffer; the main loop pulls frames with CanComm_Receive().
  *          (single producer = ISR, single consumer = main loop -> no locking needed)
  */
+/* Uart_conn branch'inde Kit 1 haberlesmesi USART3 (uart_comm.c) uzerinden yapilir. */
+typedef int sbw_kit1_can_comm_unused_t;
+
+#if 0
 #include "can_comm.h"
 #include "../../../Ortak/can_protocol.h"
 
@@ -120,3 +124,4 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
         s_head = next;
     }
 }
+#endif

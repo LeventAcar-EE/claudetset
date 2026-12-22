@@ -11,7 +11,7 @@ void Actuators_Init(void)
 {
   //PWM kanallarini baslat
   HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1); // PA6 Sol Servo
-  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2); // PA4 Sag Servo
+  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2); // PA7 Sag Servo
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1); // PA0 L298N ENA
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2); // PA1 L298N ENB
 
@@ -58,7 +58,7 @@ uint8_t Smooth_Servo(uint8_t target_cmd) {
 
   g_servo_current_us = current_servo_us;
   TIM3->CCR1 = current_servo_us; // PA6 Sol servo
-  TIM3->CCR2 = current_servo_us; // PA4 Sag servo
+  TIM3->CCR2 = current_servo_us; // PA7 Sag servo
 
   // Mikrosaniye degerini donanim referansina (500..2500 us -> 0..180 deg) gore yuvarlayarak dereceye cevir
   uint16_t clamped_us = current_servo_us;
@@ -85,7 +85,7 @@ void Motor_Set(MotorState_t dir, uint8_t speed_pct) {
   // Bit set reset. 0-15 : set ,  16-31: reset
   /***************
       In1: PA8
-      In2: PB10
+      In2: PB6
       In3: PB4
       In4: PB5
 
