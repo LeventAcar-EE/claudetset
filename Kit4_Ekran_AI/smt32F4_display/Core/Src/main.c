@@ -96,10 +96,11 @@ int main(void)
   MX_UART5_Init();
   /* USER CODE BEGIN 2 */
   dashboard_Init();
-  if (UartComm_Init(&huart5) != HAL_OK)
+  if (UartComm_Init(&huart5, &huart3) != HAL_OK)
   {
     Error_Handler();
   }
+  uint32_t last_esp_tx_ms = HAL_GetTick();
 
 
 
@@ -111,28 +112,40 @@ int main(void)
   {
     UartComm_ProcessRx(&g_vehicle);
 
-    uint8_t speed_kmh = 0U;
+    /* 1) Hiz: hesaplama/fallback yok, sadece UART 0x30'dan gelen deger */
     if (g_vehicle.has_telemetry) {
-      speed_kmh = g_vehicle.telemetry.speed_kmh;
-    } else if (g_vehicle.has_drive_fb) {
-      speed_kmh = SbwProto_SpeedPctToKmh(g_vehicle.drive_fb.applied_speed_pct);
+      dashboard_SetSpeed(g_vehicle.telemetry.speed_kmh);
     }
-    dashboard_SetSpeed(speed_kmh);
 
+    /* UART RX hata/paket sayaci (sadece debug bilgisi, veriyi degistirmez) */
     UartErrorState_t uart_err = {0};
     UartComm_GetErrorState(&uart_err);
-    dashboard_SetCanDebug(uart_err.rx_frame_count, 0U, (uint8_t)(uart_err.uart_err_count > 0U), (uint8_t)(uart_err.rx_irq_count & 0xFFU));
+    dashboard_SetCanDebug(uart_err.rx_frame_count,
+                          0U,
+                          (uint8_t)(uart_err.uart_err_count > 0U),
+                          (uint8_t)(uart_err.rx_irq_count & 0xFFU));
 
-    dashboard_SetSteeringAngle((int16_t)(g_vehicle.steer_cmd.steer_angle_x10 / 10));
+    /* 2) Direksiyon acisi:
+       - Protokoldeki steer_angle_x10 -> 0.1 deg/bit oldugu icin / 10 yapilir.
+       - Hizli cozum icin basina '-' konuldu (LCD_Dashboard.c icinde cevirirsen '-' isaretini sil). */
+    int16_t steer_deg = (int16_t)(-(g_vehicle.steer_cmd.steer_angle_x10 / 10));
+    dashboard_SetSteeringAngle(steer_deg);
+
+    /* 3) Tekerlek/servo acisi:
+       - left_servo_deg / right_servo_deg 0..180 (90 = duz) oldugu icin merkez 0'a cekilir.
+       - Normalde (deg - 90); yonu ters cevirmek icin (90 - deg) yapildi. */
     if (g_vehicle.has_drive_fb) {
-      int16_t wheel_l = (int16_t)g_vehicle.drive_fb.left_servo_deg - 90;
-      int16_t wheel_r = (int16_t)g_vehicle.drive_fb.right_servo_deg - 90;
+      int16_t wheel_l = (int16_t)(90 - (int16_t)g_vehicle.drive_fb.left_servo_deg);
+      int16_t wheel_r = (int16_t)(90 - (int16_t)g_vehicle.drive_fb.right_servo_deg);
       dashboard_SetWheelAngles(wheel_l, wheel_r);
     }
+
     dashboard_UpdateDisplay();
-
-
-
+    //every 100ms, esp32 gets updated telemetries
+    if ((HAL_GetTick() - last_esp_tx_ms) >= 100U) {
+      last_esp_tx_ms = HAL_GetTick();
+      UartComm_SendTelemetryToEsp(&g_vehicle);
+    }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -186,33 +199,9 @@ void SystemClock_Config(void)
   }
 }
 
-/* USER CODE BEGIN 4 */
 
 /* USER CODE BEGIN 4 */
 
-/* USER CODE BEGIN 4 */
-
-void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
-{
-  (void)GPIO_Pin;
-  if (0)
-  {
-    // Hiz testi
-    static uint16_t test_speed = 0;
-    if (test_speed >= 160) test_speed = 0;
-    test_speed += 9;
-    dashboard_SetSpeed(test_speed);
-
-    // Direksiyon & Tekerlek aci testi
-    static const int16_t steer_angles[] = { 0, 30, 60, 90, 45, 0, -30, -60, -90, -45 };
-    static const int16_t wheel_angles[] = { 0, 12, 24, 35, 18, 0, -12, -24, -35, -18 };
-    static uint8_t idx = 0;
-
-    idx = (uint8_t)((idx + 1U) % (sizeof(steer_angles) / sizeof(steer_angles[0])));
-    dashboard_SetSteeringAngle(steer_angles[idx]);
-    dashboard_SetWheelAngles(wheel_angles[idx], wheel_angles[idx]);
-  }
-}
 
 /* USER CODE END 4 */
 
