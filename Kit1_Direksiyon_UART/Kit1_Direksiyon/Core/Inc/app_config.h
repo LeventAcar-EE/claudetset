@@ -9,7 +9,8 @@
 /* ------------------------------------------------------------------ */
 /* Scheduler                                                          */
 /* ------------------------------------------------------------------ */
-#define APP_TASK_PERIOD_MS      10U     /* read inputs + send CAN frame (100 Hz) */
+#define APP_TASK_PERIOD_MS      10U     /* read wheel + pedal (100 Hz)           */
+#define APP_TX_DIVIDER          2U      /* send to Kit2 every 2nd task = 20 ms   */
 #define APP_DEBUG_PERIOD_MS     100U    /* UART debug print (10 Hz)               */
 #define APP_DEBUG_UART_ENABLE   1       /* 0 = no UART output                     */
 
