@@ -8,7 +8,7 @@
 
 #include "main.h"
 #include <stdint.h>
-#include "../../../Ortak/uart_protocol.h"
+#include "../../../../Ortak/uart_protocol.h"
 
 HAL_StatusTypeDef UartComm_Init(UART_HandleTypeDef *huart);
 
