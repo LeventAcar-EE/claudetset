@@ -18,7 +18,6 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
-#include "can.h"
 #include "tim.h"
 #include "usart.h"
 #include "gpio.h"
@@ -26,7 +25,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "actuators.h" // Servo ve TT motor surucu modulu
-#include "can_comm.h"  // CAN haberlesme ve kesme modulu
+#include "uart_comm.h" // UART haberlesme (USART1 Kit3, UART5 Kit4)
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -99,15 +98,14 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  MX_CAN_Init();
   MX_TIM2_Init();
   MX_TIM3_Init();
   MX_USART1_UART_Init();
+  MX_UART5_Init();
   /* USER CODE BEGIN 2 */
 
   Actuators_Init(); // PWM kanallarini baslat, servolari 90 dereceye al, motorlari durdur
-  CAN_Comm_Init();  // CAN filtresini ve RX0 kesmesini aktif et
-  UART_Comm_Init(); // Kit 3'ten gelecek 4 byte UART paketleri icin USART1 kesmesini baslat
+  UartComm_Init();  // USART1 (Kit 3) ve UART5 (Kit 4) kesmelerini baslat
 
   // 5 ms periyot takibi icin ilk zaman damgasi
   uint32_t last_servo_tick = HAL_GetTick();
@@ -126,79 +124,79 @@ int main(void)
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
-  {
-    /* USER CODE END WHILE */
+    {
+      /* USER CODE END WHILE */
 
-    /* USER CODE BEGIN 3 */
+      /* USER CODE BEGIN 3 */
 
-    uint32_t now = HAL_GetTick();
+      uint32_t now = HAL_GetTick();
 
-    // Kit 3'ten UART ile yeni veri geldiyse vakit kaybetmeden CAN 0x010 (Kit 4) hattina bas
-    CAN_Bridge_Kit3_Process();
+      // Kit 3'ten UART1 ile yeni veri geldiyse vakit kaybetmeden UART5 (0x10 -> Kit 4) hattina bas
+      UartComm_BridgeKit3_Process();
 
-    // 1) Her 5 ms'de bir servo + motor + Fail-Safe kontrolu
-    if ((now - last_servo_tick) >= Servo_Period_ms) {
-      last_servo_tick = now;
+      // 1) Her 5 ms'de bir servo + motor + Fail-Safe kontrolu
+      if ((now - last_servo_tick) >= Servo_Period_ms) {
+        last_servo_tick = now;
 
-      // Kritik bolge korumali kopya: myCar verisini guvenle local_car'a al
-      DrivingState_t local_car;
-      CAN_Comm_GetState(&local_car);
+        // Kritik bolge korumali kopya: myCar verisini guvenle local_car'a al
+        DrivingState_t local_car;
+        UartComm_GetState(&local_car);
 
-      // Direksiyon servosunu hedef aciya yumusakca yaklastir ve anlik aciyi kaydet
-      current_angle = Smooth_Servo(local_car.steering_angle);
+        // Direksiyon servosunu hedef aciya yumusakca yaklastir ve anlik aciyi kaydet
+        current_angle = Smooth_Servo(local_car.steering_angle);
 
-      // Acil fren aktifse motoru aninda durdur, 200 ms paket gelmediyse Fail-Safe'e gec, degilse sur
-      if (local_car.emergency_stop != 0U) {
-        Motor_Set(Motor_brake, 0U);
-        applied_speed = 0U;
-        sys_status    = 1U; // Acil Fren
-      } else if (((now - local_car.last_rx_kit1_tick) >= FailSafe_Timeout_ms) ||
-                 ((now - local_car.last_rx_kit3_tick) >= FailSafe_Timeout_ms)) {
-        Motor_Set(Motor_stop, 0U);
-        applied_speed = 0U;
-        sys_status    = 2U; // Fail-Safe (200 ms paket gelmedi)
-      } else {
-        Motor_Set((MotorState_t)local_car.direction, local_car.gas);
-        if (local_car.direction == Motor_stop) {
+        // Acil fren aktifse motoru aninda durdur, 200 ms paket gelmediyse Fail-Safe'e gec, degilse sur
+        if (local_car.emergency_stop != 0U) {
+          Motor_Set(Motor_brake, 0U);
           applied_speed = 0U;
+          sys_status    = 1U; // SBW_SYS_ESTOP (Acil Fren)
+        } else if (((now - local_car.last_rx_kit1_tick) >= FailSafe_Timeout_ms) ||
+                   ((now - local_car.last_rx_kit3_tick) >= FailSafe_Timeout_ms)) {
+          Motor_Set(Motor_stop, 0U);
+          applied_speed = 0U;
+          sys_status    = 2U; // SBW_SYS_FAILSAFE (200 ms paket gelmedi)
         } else {
-          // Motor_max %50 sinirli oldugu icin gercek uygulanan guc gazin yarisidir
-          applied_speed = (uint8_t)(local_car.gas / 2U);
+          Motor_Set((MotorState_t)local_car.direction, local_car.gas);
+          if (local_car.direction == Motor_stop) {
+            applied_speed = 0U;
+          } else {
+            // Motor_max %50 sinirli oldugu icin gercek uygulanan guc gazin yarisidir
+            applied_speed = (uint8_t)(local_car.gas / 2U);
+          }
+          sys_status = 0U; // SBW_SYS_NORMAL
         }
-        sys_status = 0U; // Normal
+      }
+
+      // 2) Her 500 ms'de bir LM393 darbe sayisindan RPM ve km/h hesapla
+      if ((now - last_speed_tick) >= SPEED_CALC_PERIOD_MS) {
+        uint32_t elapsed_ms = now - last_speed_tick;
+        last_speed_tick = now;
+
+        uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        uint32_t pulses = g_speed_pulse_count;
+        g_speed_pulse_count = 0U;
+        __set_PRIMASK(primask);
+
+        /* RPM = (darbe / delik_sayisi) * (60000 / gecen_sure_ms) */
+        uint32_t rpm = (pulses * 60000U) / (SPEED_DISK_SLOTS * elapsed_ms);
+        g_measured_rpm = rpm;
+
+        /* km/h = RPM * (pi * cap_m) * (60 / 1000) */
+        float kmh_f = (float)rpm * 3.1415926f * WHEEL_DIAMETER_M * 0.06f;
+        if (kmh_f > 255.0f) {
+          kmh_f = 255.0f;
+        }
+        g_measured_kmh = (uint8_t)(kmh_f + 0.5f);
+      }
+
+      // 3) Her 50 ms'de bir UART5 telemetri yayini (0x20, 0x21 ve 100 ms'de bir 0x30)
+      if ((now - last_tx_tick) >= Telemetry_Period_ms) {
+        last_tx_tick = now;
+        UartComm_SendTestPacket();
+        UartComm_SendTelemetry(applied_speed, (uint8_t)g_measured_kmh, current_angle, sys_status);
       }
     }
-
-    // 2) Her 500 ms'de bir LM393 darbe sayısından RPM ve km/h hesapla
-    if ((now - last_speed_tick) >= SPEED_CALC_PERIOD_MS) {
-      uint32_t elapsed_ms = now - last_speed_tick;
-      last_speed_tick = now;
-
-      uint32_t primask = __get_PRIMASK();
-      __disable_irq();
-      uint32_t pulses = g_speed_pulse_count;
-      g_speed_pulse_count = 0U;
-      __set_PRIMASK(primask);
-
-      /* RPM = (darbe / delik_sayisi) * (60000 / gecen_sure_ms) */
-      uint32_t rpm = (pulses * 60000U) / (SPEED_DISK_SLOTS * elapsed_ms);
-      g_measured_rpm = rpm;
-
-      /* km/h = RPM * (pi * cap_m) * (60 / 1000) */
-      float kmh_f = (float)rpm * 3.1415926f * WHEEL_DIAMETER_M * 0.06f;
-      if (kmh_f > 255.0f) {
-        kmh_f = 255.0f;
-      }
-      g_measured_kmh = (uint8_t)(kmh_f + 0.5f);
-    }
-
-    // Her 50 ms'de bir 0x030 telemetri yayini (evde test modunda sahte 0x020 ve 0x010 dahil)
-    if ((now - last_tx_tick) >= Telemetry_Period_ms) {
-      last_tx_tick = now;
-      CAN_SendTestPacket();
-      CAN_SendTelemetry((uint8_t)g_measured_kmh, current_angle, sys_status);
-    }
-  }
   /* USER CODE END 3 */
 }
 
@@ -240,9 +238,10 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
-  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_USART1|RCC_PERIPHCLK_TIM2
-                              |RCC_PERIPHCLK_TIM34;
+  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_USART1|RCC_PERIPHCLK_UART5
+                              |RCC_PERIPHCLK_TIM2|RCC_PERIPHCLK_TIM34;
   PeriphClkInit.Usart1ClockSelection = RCC_USART1CLKSOURCE_PCLK2;
+  PeriphClkInit.Uart5ClockSelection = RCC_UART5CLKSOURCE_PCLK1;
   PeriphClkInit.Tim2ClockSelection = RCC_TIM2CLK_HCLK;
   PeriphClkInit.Tim34ClockSelection = RCC_TIM34CLK_HCLK;
   if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInit) != HAL_OK)
