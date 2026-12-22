@@ -177,7 +177,7 @@ void CAN_SendTestPacket(void)
        Simdi Kit 1 ile ayni STEER_CMD (0x100, 8 bayt, checksum) paketi gonderiliyor. */
     static uint8_t sim_cnt = 0U;
     SbwSteerCmdMsg_t sim = {0};
-    sim.steer_angle_x10   = (int16_t)(((int16_t)test_angle - 90) * 20); // 0..180 -> -1800..+1800
+    sim.steer_angle_x10   = (int16_t)(((int16_t)test_angle - 90) * 16); // 0..180 -> -1440..+1440 (+/-144 = 80 sayim) -> teker -45..+45 (3.2:1)
     sim.throttle_permille = (uint16_t)test_gas * 10U;                   // %  -> 0..1000
     sim.direction         = test_dir;
     sim.alive_counter     = sim_cnt++;
