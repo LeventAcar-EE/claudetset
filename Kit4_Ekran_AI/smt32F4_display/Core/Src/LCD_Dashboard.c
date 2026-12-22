@@ -13,7 +13,7 @@
 // Merkez 5 px saga (135) ve yukari (98) alindi -> sekil y: 79..117, yazi y: 119..126
 #define YOKE_CX             135
 #define YOKE_CY             98
-#define YOKE_MAX_ANGLE      180
+#define YOKE_MAX_ANGLE      144
 
 #define YOKE_OUTER_CNT      12
 #define YOKE_HOLE_CNT       4
@@ -24,7 +24,7 @@
 #define WHEEL_L_CX          130
 #define WHEEL_R_CX          150
 #define WHEEL_CY            15
-#define WHEEL_MAX_ANGLE     45
+#define WHEEL_MAX_ANGLE     35
 #define WHEEL_POLY_CNT      8
 
 typedef struct
@@ -216,7 +216,7 @@ static void UpdateSigned3DigitText(int16_t angle, uint16_t x0, uint16_t y0, char
     }
 }
 
-// 2 basamakli isaretli aci metni: "+45", "-30", "  0"
+// 2 basamakli isaretli aci metni: "+35", "-30", "  0"
 static void UpdateSigned2DigitText(int16_t angle, uint16_t x0, uint16_t y0, char prev_buf[3])
 {
     char buf[3];

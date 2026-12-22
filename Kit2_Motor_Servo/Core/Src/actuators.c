@@ -2,34 +2,42 @@
 #include "main.h"
 #include "tim.h"
 
+/* Live Expressions teshisi icin hedef ve anlik servo PWM degerleri (us) */
+volatile uint16_t g_servo_target_us  = Servo_Center_us;
+volatile uint16_t g_servo_current_us = Servo_Center_us;
+
 /* Sistem acildiginda PWM kanallarini baslatir ve tekerlekleri guvenli konuma alir */
 void Actuators_Init(void)
 {
   //PWM kanallarini baslat
   HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1); // PA6 Sol Servo
-  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2); // PA4 Sag Servo
+  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2); // PA7 Sag Servo
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1); // PA0 L298N ENA
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2); // PA1 L298N ENB
 
   //baslangic: servolar 90 derece merkezde, motorlar durmus
+  g_servo_target_us  = Servo_Center_us;
+  g_servo_current_us = Servo_Center_us;
   TIM3->CCR1 = Servo_Center_us;
   TIM3->CCR2 = Servo_Center_us;
   Motor_Set(Motor_stop, 0U);
 }
 
-/*Slew-rate teknigi*/
-/* Servoyu hedef aciya yavasca yaklastirir ve 0x030 telemetrisi icin o anki aciyi geri dondurur */
-uint8_t Smooth_Servo(uint8_t target_angle) { //target_angle: 0 - 180 (tekerlekte 45 - 135 arasi doner)
-  // static: fonksiyon bitse de servonun en son nerede kaldigini SRAM'de hatirlar
-  static uint16_t current_servo_us = Servo_Center_us;
-
+/* Slew-rate teknigi */
+/* 0..180 komutunu tekerlek PWM araligina (1111..1889 us -> +/-35 deg) yumusakca yaklastirir
+ * ve 500..2500 us MG996R donanim referansina gore gercek aciyi (55..90..125 deg) dondurur */
+uint8_t Smooth_Servo(uint8_t target_cmd) {
   // Mekanik koruma: 180 ustu deger gelirse sinirda kilitle
-  if (target_angle > 180U) {
-    target_angle = 180U;
+  if (target_cmd > 180U) {
+    target_cmd = 180U;
   }
 
-  uint32_t target_angle_us = Servo_Wheel_Min_us + (((uint32_t)target_angle * (Servo_Wheel_Max_us - Servo_Wheel_Min_us)) / 180U);
-  // target_angle_us: target_angle'ın 1250-1750 e cevrilmiş hali (0->45, 90->90, 180->135 derece)
+  // target_cmd (0..90..180) -> tekerlek PWM araligi (1111..1500..1889 us)
+  uint32_t wheel_span_us   = (uint32_t)(Servo_Wheel_Max_us - Servo_Wheel_Min_us);
+  uint32_t target_angle_us = Servo_Wheel_Min_us + (((uint32_t)target_cmd * wheel_span_us + 90U) / 180U);
+  g_servo_target_us = (uint16_t)target_angle_us;
+
+  uint16_t current_servo_us = g_servo_current_us;
 
   /*********************** mevcut acıyı günceller******************** */
   if (current_servo_us < target_angle_us) {
@@ -48,11 +56,20 @@ uint8_t Smooth_Servo(uint8_t target_angle) { //target_angle: 0 - 180 (tekerlekte
     }
   }
 
-  TIM3->CCR1 = current_servo_us; //PA6 Sol servo
-  TIM3->CCR2 = current_servo_us; //PA7 Sağ
+  g_servo_current_us = current_servo_us;
+  TIM3->CCR1 = current_servo_us; // PA6 Sol servo
+  TIM3->CCR2 = current_servo_us; // PA7 Sag servo
 
-  // Mikrosaniye (1000-2000) degerini tekrar dereceye (0-180) cevirip geri dondur
-  return (uint8_t)(((uint32_t)(current_servo_us - Servo_Min_us) * 180U) / (Servo_Max_us - Servo_Min_us));
+  // Mikrosaniye degerini donanim referansina (500..2500 us -> 0..180 deg) gore yuvarlayarak dereceye cevir
+  uint16_t clamped_us = current_servo_us;
+  if (clamped_us < Servo_HW_Min_us) {
+    clamped_us = Servo_HW_Min_us;
+  } else if (clamped_us > Servo_HW_Max_us) {
+    clamped_us = Servo_HW_Max_us;
+  }
+
+  uint32_t hw_span_us = (uint32_t)(Servo_HW_Max_us - Servo_HW_Min_us);
+  return (uint8_t)((((uint32_t)(clamped_us - Servo_HW_Min_us) * 180U) + (hw_span_us / 2U)) / hw_span_us);
 }
 
 void Motor_Set(MotorState_t dir, uint8_t speed_pct) {
@@ -68,7 +85,7 @@ void Motor_Set(MotorState_t dir, uint8_t speed_pct) {
   // Bit set reset. 0-15 : set ,  16-31: reset
   /***************
       In1: PA8
-      In2: PB10
+      In2: PB6
       In3: PB4
       In4: PB5
 

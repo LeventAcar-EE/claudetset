@@ -1,6 +1,6 @@
 /**
  * @file    uart_comm.c
- * @brief   Kit 2 (STM32F303RE) USART1 (Kit 3) ve UART5 (Kit 4) surucusu.
+ * @brief   Kit 2 (STM32F303RE) USART3 (Kit 1), UART4 (Kit 3) ve UART5 (Kit 4) surucusu.
  */
 #include "uart_comm.h"
 #include "actuators.h"
@@ -18,7 +18,11 @@ typedef struct
 /* Aracin anlik durumu */
 volatile DrivingState_t myCar = {90U, 0U, Motor_stop, 0U, 255U, 0U, 0U};
 
-/* Kit 3 (USART1) mevcut 4 byte alici degiskenleri */
+/* Kit 1 (USART3) uart_protocol.h alici degiskenleri */
+static uint8_t          s_kit1_rx_byte      = 0U;
+static SbwUartParser_t  s_kit1_parser;
+
+/* Kit 3 (UART4) mevcut 4 byte alici degiskenleri */
 static uint8_t          s_kit3_rx_byte      = 0U;
 static uint8_t          s_kit3_rx_buf[4]    = {0};
 static uint8_t          s_kit3_rx_idx       = 0U;
@@ -109,14 +113,17 @@ static uint8_t Uart5_QueueFrame(uint8_t msg_id, const uint8_t *payload, uint8_t 
 
 void UartComm_Init(void)
 {
+    SbwUart_ParserInit(&s_kit1_parser);
     s_kit3_rx_idx = 0U;
     SbwUart_ParserInit(&s_kit4_parser);
 
-    /* Acil fren USART1'den geldigi icin en yuksek oncelik */
-    HAL_NVIC_SetPriority(USART1_IRQn, 0, 0);
-    HAL_NVIC_SetPriority(UART5_IRQn, 2, 0);
+    /* Acil fren UART4'ten geldigi icin en yuksek alt-oncelik */
+    HAL_NVIC_SetPriority(UART4_IRQn, 0, 0);
+    HAL_NVIC_SetPriority(USART3_IRQn, 0, 1);
+    HAL_NVIC_SetPriority(UART5_IRQn, 0, 2);
 
-    HAL_UART_Receive_IT(&huart1, &s_kit3_rx_byte, 1U);
+    HAL_UART_Receive_IT(&huart3, &s_kit1_rx_byte, 1U);
+    HAL_UART_Receive_IT(&huart4, &s_kit3_rx_byte, 1U);
     HAL_UART_Receive_IT(&huart5, &s_kit4_rx_byte, 1U);
 }
 
@@ -260,8 +267,37 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
-    if (huart->Instance == USART1) {
-        /* Kit 3: [0xAA][estop][dist_cm][estop^dist_cm] */
+    if (huart->Instance == USART3) {
+        /* Kit 1 -> Kit 2: uart_protocol.h cercevesi (0x20 direksiyon ve gaz komutu) */
+        uint8_t msg_id  = 0U;
+        uint8_t msg_len = 0U;
+        uint8_t payload[SBW_UART_MAX_PAYLOAD];
+
+        if (SbwUart_FeedByte(&s_kit1_parser, s_kit1_rx_byte, &msg_id, payload, &msg_len)) {
+            if (msg_id == UART_MSG_STEER_CMD) {
+                SbwSteerCmdMsg_t cmd = {0};
+                if (SbwProto_UnpackSteerCmd(payload, msg_len, &cmd)) {
+                    int32_t ang = cmd.steer_angle_x10;
+                    if (ang < -1440) { ang = -1440; }
+                    if (ang >  1440) { ang =  1440; }
+
+                    /* -144.0..0..+144.0 deg (-1440..0..+1440) -> 0..90..180 servo komutu */
+                    myCar.steering_angle = (uint8_t)((((ang + 1440) * 180) + 1440) / 2880);
+
+                    /* 0..1000 binde gaz -> 0..100 yuzde gaz */
+                    uint16_t gas_pct = (uint16_t)((cmd.throttle_permille + 5U) / 10U);
+                    if (gas_pct > 100U) { gas_pct = 100U; }
+                    myCar.gas               = (uint8_t)gas_pct;
+                    myCar.direction         = cmd.direction;
+                    myCar.last_rx_kit1_tick = HAL_GetTick();
+                    s_last_steer_cmd        = cmd;
+                }
+            }
+        }
+
+        HAL_UART_Receive_IT(&huart3, &s_kit1_rx_byte, 1U);
+    } else if (huart->Instance == UART4) {
+        /* Kit 3 -> Kit 2: [0xAA][estop][dist_cm][estop^dist_cm] */
         if (s_kit3_rx_idx == 0U) {
             if (s_kit3_rx_byte == UART_HEADER_BYTE) {
                 s_kit3_rx_buf[0] = s_kit3_rx_byte;
@@ -289,7 +325,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
             }
         }
 
-        HAL_UART_Receive_IT(&huart1, &s_kit3_rx_byte, 1U);
+        HAL_UART_Receive_IT(&huart4, &s_kit3_rx_byte, 1U);
     } else if (huart->Instance == UART5) {
         /* Kit 4 -> Kit 2 (ileride AI geri bildirimi 0x40) */
         uint8_t msg_id  = 0U;
@@ -316,9 +352,12 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
     __HAL_UART_CLEAR_NEFLAG(huart);
     __HAL_UART_CLEAR_PEFLAG(huart);
 
-    if (huart->Instance == USART1) {
+    if (huart->Instance == USART3) {
+        SbwUart_ParserInit(&s_kit1_parser);
+        HAL_UART_Receive_IT(&huart3, &s_kit1_rx_byte, 1U);
+    } else if (huart->Instance == UART4) {
         s_kit3_rx_idx = 0U;
-        HAL_UART_Receive_IT(&huart1, &s_kit3_rx_byte, 1U);
+        HAL_UART_Receive_IT(&huart4, &s_kit3_rx_byte, 1U);
     } else if (huart->Instance == UART5) {
         SbwUart_ParserInit(&s_kit4_parser);
         HAL_UART_Receive_IT(&huart5, &s_kit4_rx_byte, 1U);

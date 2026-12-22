@@ -13,7 +13,7 @@ typedef struct
     TIM_HandleTypeDef  *htim_encoder;    /* TIM3 - encoder mode          */
     ADC_HandleTypeDef  *hadc_throttle;   /* ADC1 - slide pot             */
     TIM_HandleTypeDef  *htim_adc_trig;   /* TIM6 - 1 kHz ADC trigger     */
-    CAN_HandleTypeDef  *hcan;            /* CAN  - bus to other kits     */
+    UART_HandleTypeDef *huart_kit2;      /* USART3 - link to Kit2        */
     UART_HandleTypeDef *huart_debug;     /* USART2 - ST-Link virtual COM */
 } AppHandles_t;
 

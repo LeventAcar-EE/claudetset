@@ -23,6 +23,29 @@ void Steering_Zero(void)
     __HAL_TIM_SET_COUNTER(s_htim, 0U);
 }
 
+uint8_t Steering_AngleToCmd(int16_t angle_x10)
+{
+    int32_t clamped = angle_x10;
+
+    if (clamped > STEER_LIMIT_DEG_X10)
+    {
+        clamped = STEER_LIMIT_DEG_X10;
+    }
+    else if (clamped < -STEER_LIMIT_DEG_X10)
+    {
+        clamped = -STEER_LIMIT_DEG_X10;
+    }
+
+    /* Map -144.0..0..+144.0 deg (-1440..0..+1440) -> 0..90..180 cmd with rounding */
+    int32_t shifted = clamped + STEER_LIMIT_DEG_X10;
+    int32_t span    = 2 * STEER_LIMIT_DEG_X10;
+    int32_t cmd     = ((shifted * 180) + (span / 2)) / span;
+
+    if (cmd < 0)   { cmd = 0; }
+    if (cmd > 180) { cmd = 180; }
+    return (uint8_t)cmd;
+}
+
 void Steering_Read(SteeringData_t *out)
 {
     int32_t counts = (int16_t)__HAL_TIM_GET_COUNTER(s_htim);
@@ -47,6 +70,7 @@ void Steering_Read(SteeringData_t *out)
         out->at_limit = 1U;
     }
 
-    out->raw_counts = counts;
-    out->angle_x10  = (int16_t)angle;
+    out->raw_counts    = counts;
+    out->angle_x10     = (int16_t)angle;
+    out->servo_cmd_deg = Steering_AngleToCmd(out->angle_x10);
 }

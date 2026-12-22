@@ -9,7 +9,8 @@
 /* ------------------------------------------------------------------ */
 /* Scheduler                                                          */
 /* ------------------------------------------------------------------ */
-#define APP_TASK_PERIOD_MS      10U     /* read inputs + send CAN frame (100 Hz) */
+#define APP_TASK_PERIOD_MS      10U     /* read wheel + pedal (100 Hz)           */
+#define APP_TX_DIVIDER          2U      /* send to Kit2 every 2nd task = 20 ms   */
 #define APP_DEBUG_PERIOD_MS     100U    /* UART debug print (10 Hz)               */
 #define APP_DEBUG_UART_ENABLE   1       /* 0 = no UART output                     */
 
@@ -20,7 +21,7 @@
 #define WHEEL_GEAR_TEETH        40      /* teeth on wheel-shaft gear   -> MEASURE & UPDATE */
 #define ENC_GEAR_TEETH          20      /* teeth on encoder-shaft gear -> MEASURE & UPDATE */
 #define STEER_INVERT            0       /* 1 if turning RIGHT gives a NEGATIVE angle   */
-#define STEER_LIMIT_DEG_X10     1800    /* output clamp: +/-180.0 deg                  */
+#define STEER_LIMIT_DEG_X10     1440    /* output clamp: +/-144.0 deg                  */
 
 /* Encoder push button (re-centre). Debounce = N x task period. */
 #define BTN_DEBOUNCE_TICKS      3U      /* 3 x 10 ms = 30 ms */
