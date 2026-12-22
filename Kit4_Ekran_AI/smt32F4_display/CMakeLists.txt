@@ -38,8 +38,8 @@ add_executable(${CMAKE_PROJECT_NAME}
         Core/Inc/font5x7.h
         Core/Src/LCD_Dashboard.c
         Core/Inc/LCD_Dashboard.h
-        Core/Src/can_comm.c
-        Core/Inc/can_comm.h)
+        Core/Src/uart_comm.c
+        Core/Inc/uart_comm.h)
 
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)

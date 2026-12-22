@@ -18,7 +18,6 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
-#include "can.h"
 #include "spi.h"
 #include "usart.h"
 #include "gpio.h"
@@ -27,7 +26,7 @@
 /* USER CODE BEGIN Includes */
 #include "st7735.h"
 #include "LCD_Dashboard.h"
-#include "can_comm.h"
+#include "uart_comm.h"
 
 /* USER CODE END Includes */
 
@@ -92,13 +91,12 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  MX_CAN1_Init();
   MX_SPI1_Init();
   MX_USART3_UART_Init();
+  MX_UART5_Init();
   /* USER CODE BEGIN 2 */
-
   dashboard_Init();
-  if (CanComm_Init(&hcan1) != HAL_OK)
+  if (UartComm_Init(&huart5) != HAL_OK)
   {
     Error_Handler();
   }
@@ -111,7 +109,7 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    CanComm_ProcessRx(&g_vehicle);
+    UartComm_ProcessRx(&g_vehicle);
 
     uint8_t speed_kmh = 0U;
     if (g_vehicle.has_telemetry) {
@@ -121,9 +119,9 @@ int main(void)
     }
     dashboard_SetSpeed(speed_kmh);
 
-    CanErrorState_t can_err = {0};
-    CanComm_GetErrorState(&can_err);
-    dashboard_SetCanDebug(can_err.rx_irq_count, can_err.bus_off, can_err.error_warning, can_err.rec);
+    UartErrorState_t uart_err = {0};
+    UartComm_GetErrorState(&uart_err);
+    dashboard_SetCanDebug(uart_err.rx_frame_count, 0U, (uint8_t)(uart_err.uart_err_count > 0U), (uint8_t)(uart_err.rx_irq_count & 0xFFU));
 
     dashboard_SetSteeringAngle((int16_t)(g_vehicle.steer_cmd.steer_angle_x10 / 10));
     if (g_vehicle.has_drive_fb) {
