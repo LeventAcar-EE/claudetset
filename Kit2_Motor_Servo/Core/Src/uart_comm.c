@@ -145,7 +145,7 @@ void UartComm_SendTestPacket(void)
     myCar.last_rx_kit3_tick = now;
     kit3_bridge_pending     = 1U;
 
-    s_last_steer_cmd.steer_angle_x10   = (int16_t)(((int16_t)test_angle - 90) * 20);
+    s_last_steer_cmd.steer_angle_x10   = (int16_t)(((int16_t)test_angle - 90) * 16);
     s_last_steer_cmd.throttle_permille = (uint16_t)((uint16_t)test_gas * 10U);
     s_last_steer_cmd.direction         = test_dir;
     s_last_steer_cmd.flags             = 0U;
