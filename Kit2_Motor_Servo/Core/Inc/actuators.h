@@ -8,8 +8,8 @@
 #define Servo_Min_us        1000U //0 derece
 #define Servo_Center_us     1500U //90 derece orta
 #define Servo_Max_us        2000U //180 derece
-#define Servo_Wheel_Min_us  1250U // Tekerlek sasiye carpmasin diye tam sol siniri (-45 derece -> 1250 us)
-#define Servo_Wheel_Max_us  1750U // Tekerlek sasiye carpmasin diye tam sag siniri (+45 derece -> 1750 us)
+#define Servo_Wheel_Min_us  1306U // Tekerlek sasiye carpmasin diye tam sol siniri (-35 derece -> 1306 us) [REVIEW] 1250 (-45) -> 1306 (-35): 1500 - 35*250/45
+#define Servo_Wheel_Max_us  1694U // Tekerlek sasiye carpmasin diye tam sag siniri (+35 derece -> 1694 us) [REVIEW] 1750 (+45) -> 1694 (+35)
 #define Servo_Step_us       10U   //Slewrate adım miktarı
 #define Servo_Period_ms     5U    //Slew
 

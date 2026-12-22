@@ -34,9 +34,9 @@ uint8_t SteerRatio_ToServoCmd(int16_t steer_angle_x10, uint16_t ratio_x10)
   if (wheel_x10 >  STEER_WHEEL_MAX_DEG_X10) { wheel_x10 =  STEER_WHEEL_MAX_DEG_X10; }
   if (wheel_x10 < -STEER_WHEEL_MAX_DEG_X10) { wheel_x10 = -STEER_WHEEL_MAX_DEG_X10; }
 
-  /* Smooth_Servo: 0..180 komut, tekerlekte +/-45 derece -> 1 derece tekerlek = 2 birim komut.
-     komut = 90 + 2 * tekerlek_derece = 90 + wheel_x10 / 5 */
-  int32_t cmd = 90 + (wheel_x10 / 5);
+  /* Smooth_Servo: 0..180 komut = Servo_Wheel_Min_us..Max_us = tekerlekte -/+STEER_WHEEL_MAX_DEG_X10.
+     komut = 90 + wheel_x10 * 90 / STEER_WHEEL_MAX_DEG_X10  (+/-35 derecede 1 birim = 0.39 derece) */
+  int32_t cmd = 90 + ((wheel_x10 * 90) / STEER_WHEEL_MAX_DEG_X10);
   if (cmd < 0)   { cmd = 0; }
   if (cmd > 180) { cmd = 180; }
   return (uint8_t)cmd;

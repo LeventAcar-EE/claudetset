@@ -19,7 +19,7 @@ void Actuators_Init(void)
 
 /*Slew-rate teknigi*/
 /* Servoyu hedef aciya yavasca yaklastirir ve 0x030 telemetrisi icin o anki aciyi geri dondurur */
-uint8_t Smooth_Servo(uint8_t target_angle) { //target_angle: 0 - 180 (tekerlekte 45 - 135 arasi doner)
+uint8_t Smooth_Servo(uint8_t target_angle) { //target_angle: 0 - 180 (tekerlekte 55 - 125 arasi doner) [REVIEW] yorum: tekerlek +/-35
   // static: fonksiyon bitse de servonun en son nerede kaldigini SRAM'de hatirlar
   static uint16_t current_servo_us = Servo_Center_us;
 
@@ -29,7 +29,7 @@ uint8_t Smooth_Servo(uint8_t target_angle) { //target_angle: 0 - 180 (tekerlekte
   }
 
   uint32_t target_angle_us = Servo_Wheel_Min_us + (((uint32_t)target_angle * (Servo_Wheel_Max_us - Servo_Wheel_Min_us)) / 180U);
-  // target_angle_us: target_angle'ın 1250-1750 e cevrilmiş hali (0->45, 90->90, 180->135 derece)
+  // target_angle_us: target_angle'ın 1306-1694 e cevrilmiş hali (0->55, 90->90, 180->125 derece) [REVIEW] yorum: +/-35
 
   /*********************** mevcut acıyı günceller******************** */
   if (current_servo_us < target_angle_us) {
