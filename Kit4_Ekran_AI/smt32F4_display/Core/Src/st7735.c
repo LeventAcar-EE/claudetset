@@ -9,7 +9,7 @@
 
 #include "spi.h"
 
-
+#define ST7735_SPI_TIMEOUT_LOOPS 100000U
 
 static void ST7735_Reset(void) //Clean start
 {
@@ -25,10 +25,13 @@ static void ST7735_WriteCommand(uint8_t cmd)
 	TFT_DC_GPIO_Port->BSRR = ((uint32_t)TFT_DC_Pin << 16U) ;
 
 	if (!(SPI1->CR1 & SPI_CR1_SPE))  SPI1->CR1 |= SPI_CR1_SPE;
-	while (!(SPI1->SR & SPI_SR_TXE));
+	uint32_t guard = ST7735_SPI_TIMEOUT_LOOPS;
+	while (!(SPI1->SR & SPI_SR_TXE) && (--guard > 0U));
 	*(volatile uint8_t *)&SPI1->DR = cmd;
-	while (!(SPI1->SR & SPI_SR_TXE));
-	while (SPI1->SR & SPI_SR_BSY);
+	guard = ST7735_SPI_TIMEOUT_LOOPS;
+	while (!(SPI1->SR & SPI_SR_TXE) && (--guard > 0U));
+	guard = ST7735_SPI_TIMEOUT_LOOPS;
+	while ((SPI1->SR & SPI_SR_BSY) && (--guard > 0U));
 	(void)SPI1->DR;
 	(void)SPI1->SR;
 
@@ -43,12 +46,14 @@ static void ST7735_WriteData(uint8_t *buff, uint16_t buff_size)
 
 	for (uint16_t i = 0; i < buff_size; i++)
 	{
-
-		while (!(SPI1->SR & SPI_SR_TXE));
+		uint32_t guard = ST7735_SPI_TIMEOUT_LOOPS;
+		while (!(SPI1->SR & SPI_SR_TXE) && (--guard > 0U));
 		*(volatile uint8_t *)&SPI1->DR = buff[i];
 	}
-	while (!(SPI1->SR & SPI_SR_TXE));
-	while (SPI1->SR & SPI_SR_BSY);
+	uint32_t guard = ST7735_SPI_TIMEOUT_LOOPS;
+	while (!(SPI1->SR & SPI_SR_TXE) && (--guard > 0U));
+	guard = ST7735_SPI_TIMEOUT_LOOPS;
+	while ((SPI1->SR & SPI_SR_BSY) && (--guard > 0U));
 	(void)SPI1->DR;
 	(void)SPI1->SR;
 
@@ -204,7 +209,7 @@ void ST7735_DrawChar(uint16_t x, uint16_t y, char ch, uint16_t color, uint16_t b
 
 	ST7735_WriteCommand(ST7735_WR_RAM);
 
-	uint8_t char_buf[1120];
+	static uint8_t char_buf[1120];
 	uint16_t offset = (uint16_t)(ch - 0x20) * 5;
 	uint16_t idx =0;
 

@@ -101,13 +101,17 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
     (void)HAL_UART_Receive_IT(s_huart, &s_rx_byte, 1U);
 }
 
-/* HAL stops reception on an overrun; resynchronise and restart it. */
+/* HAL stops reception on an error; clear flags, resynchronise and restart it. */
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
     if (huart != s_huart)
     {
         return;
     }
+    __HAL_UART_CLEAR_OREFLAG(huart);
+    __HAL_UART_CLEAR_FEFLAG(huart);
+    __HAL_UART_CLEAR_NEFLAG(huart);
+    __HAL_UART_CLEAR_PEFLAG(huart);
     SbwUart_ParserInit(&s_parser);
     (void)HAL_UART_Receive_IT(s_huart, &s_rx_byte, 1U);
 }

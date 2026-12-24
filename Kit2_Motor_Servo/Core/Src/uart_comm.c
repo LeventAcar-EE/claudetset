@@ -40,12 +40,12 @@ static volatile uint8_t s_tx_busy           = 0U;
 static volatile uint32_t s_tx_drop_count    = 0U;
 
 /* Son direksiyon komutu (Kit 4'e iletmek icin) */
-static SbwSteerCmdMsg_t s_last_steer_cmd    = {0};
+static volatile SbwSteerCmdMsg_t s_last_steer_cmd = {0};
 
 /* Ileride Kit 4'ten gelecek AI geri bildirimi (0x40) */
-static SbwAiFeedbackMsg_t s_ai_fb           = {0};
-static uint32_t           s_last_rx_ai_tick = 0U;
-static uint8_t            s_has_ai_fb       = 0U;
+static volatile SbwAiFeedbackMsg_t s_ai_fb           = {0};
+static volatile uint32_t           s_last_rx_ai_tick = 0U;
+static volatile uint8_t            s_has_ai_fb       = 0U;
 
 /* Canli sayaclar ve telemetri bolucu */
 static uint8_t s_cnt_safety = 0U;
@@ -243,12 +243,16 @@ void UartComm_SendTelemetry(uint8_t applied_speed_pct,
 
 uint8_t UartComm_GetAiFeedback(SbwAiFeedbackMsg_t *out_ai, uint32_t *out_tick)
 {
-    if (out_ai == NULL || s_has_ai_fb == 0U) {
+    if (out_ai == NULL) {
         return 0U;
     }
 
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
+    if (s_has_ai_fb == 0U) {
+        __set_PRIMASK(primask);
+        return 0U;
+    }
     *out_ai = s_ai_fb;
     if (out_tick != NULL) {
         *out_tick = s_last_rx_ai_tick;
@@ -317,10 +321,6 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
                     myCar.distance_cm       = dist;
                     myCar.last_rx_kit3_tick = HAL_GetTick();
                     kit3_bridge_pending     = 1U;
-
-                    if (estop != 0U) {
-                        Motor_Set(Motor_brake, 0U);
-                    }
                 }
             }
         }
@@ -334,7 +334,9 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 
         if (SbwUart_FeedByte(&s_kit4_parser, s_kit4_rx_byte, &msg_id, payload, &msg_len)) {
             if (msg_id == UART_MSG_AI_FEEDBACK) {
-                if (SbwProto_UnpackAiFeedback(payload, msg_len, &s_ai_fb)) {
+                SbwAiFeedbackMsg_t ai_tmp = {0};
+                if (SbwProto_UnpackAiFeedback(payload, msg_len, &ai_tmp)) {
+                    s_ai_fb           = ai_tmp;
                     s_last_rx_ai_tick = HAL_GetTick();
                     s_has_ai_fb       = 1U;
                 }

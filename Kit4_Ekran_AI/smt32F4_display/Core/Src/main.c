@@ -125,18 +125,16 @@ int main(void)
                           (uint8_t)(uart_err.uart_err_count > 0U),
                           (uint8_t)(uart_err.rx_irq_count & 0xFFU));
 
-    /* 2) Direksiyon acisi:
-       - Protokoldeki steer_angle_x10 -> 0.1 deg/bit oldugu icin / 10 yapilir.
-       - Hizli cozum icin basina '-' konuldu (LCD_Dashboard.c icinde cevirirsen '-' isaretini sil). */
-    int16_t steer_deg = (int16_t)(-(g_vehicle.steer_cmd.steer_angle_x10 / 10));
-    dashboard_SetSteeringAngle(steer_deg);
+    /* 2) Direksiyon acisi (0.1 deg/bit, + = sag): */
+    if (g_vehicle.has_steer_cmd) {
+      int16_t steer_deg = (int16_t)(g_vehicle.steer_cmd.steer_angle_x10 / 10);
+      dashboard_SetSteeringAngle(steer_deg);
+    }
 
-    /* 3) Tekerlek/servo acisi:
-       - left_servo_deg / right_servo_deg 0..180 (90 = duz) oldugu icin merkez 0'a cekilir.
-       - Normalde (deg - 90); yonu ters cevirmek icin (90 - deg) yapildi. */
+    /* 3) Tekerlek/servo acisi (55..90..125 deg -> -35..0..+35 deg, + = sag): */
     if (g_vehicle.has_drive_fb) {
-      int16_t wheel_l = (int16_t)(90 - (int16_t)g_vehicle.drive_fb.left_servo_deg);
-      int16_t wheel_r = (int16_t)(90 - (int16_t)g_vehicle.drive_fb.right_servo_deg);
+      int16_t wheel_l = (int16_t)g_vehicle.drive_fb.left_servo_deg - 90;
+      int16_t wheel_r = (int16_t)g_vehicle.drive_fb.right_servo_deg - 90;
       dashboard_SetWheelAngles(wheel_l, wheel_r);
     }
 

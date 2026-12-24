@@ -63,6 +63,8 @@ void SystemClock_Config(void);
 
 #define DANGER_DIST_CM       20U // 20 cm ve alti -> Acil Fren + Buzzer
 #define FILTER_SAMPLES       5U  // Gurultu onleme icin hareketli ortalama pencere boyutu
+#define FAST_ESTOP_HITS      2U  // Ardisik 2 ham tehlike olcumunde ortalamayi beklemeden E-stop
+#define ECHO_TIMEOUT_LIMIT   5U  // Arka arkaya 5 tetikte echo gelmezse sensor arizasi -> E-stop
 #define MEASURE_PERIOD_MS    40U // 40 ms'de bir olcum ve Kit 2'ye UART gonderimi (25 Hz)
 #define UART_HEADER_BYTE     0xAAU
 
@@ -76,6 +78,7 @@ static volatile uint8_t  echo_ready_flag = 0U;
 /* Live Expressions'tan canli izleyebilecegin global durum degiskenleri */
 volatile uint8_t g_distance_cm    = 255U; // Filtrelenmis guncel mesafe (cm)
 volatile uint8_t g_emergency_stop = 0U;   // 0: Normal, 1: Acil Fren
+volatile uint8_t g_sensor_fault   = 0U;   // 0: Normal, 1: Echo yok (sensor kopuk/arizali)
 volatile uint8_t g_uart_tx_buf[4] = {0};  // Kit 2'ye giden son 4 byte paket
 
 #if (HOME_TEST_MODE && SIMULATE_SENSOR)
@@ -86,8 +89,11 @@ volatile uint8_t test_distance_cm = 50U;
 /* TIM4 sayacini (1 MHz = 1 us) kullanarak kilitlenmeden 10 us TRIG darbesi uretir */
 static void HCSR04_Trigger(void)
 {
+  uint32_t primask = __get_PRIMASK();
+  __disable_irq();
   is_first_edge   = 1U;
   echo_ready_flag = 0U;
+  __set_PRIMASK(primask);
 
   /* BSRR ile hizli pin surme: TRIG = HIGH */
   TRIG_GPIO_Port->BSRR = (uint32_t)TRIG_Pin;
@@ -192,6 +198,10 @@ int main(void)
     HAL_TIM_IC_Start_IT(&htim4, TIM_CHANNEL_1);
 
     uint32_t last_measure_tick = HAL_GetTick();
+    uint8_t  missed_echo_cnt   = 0U;
+    uint8_t  danger_hit_cnt    = 0U;
+    uint8_t  echo_seen_cycle   = 0U;
+    uint8_t  trigger_started   = 0U;
     /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -217,7 +227,21 @@ int main(void)
 	          dist = 255U;
 	        }
 
-	        g_distance_cm = Distance_FilterAvg((uint8_t)dist);
+	        echo_seen_cycle = 1U;
+	        missed_echo_cnt = 0U;
+	        g_sensor_fault  = 0U;
+
+	        /* Ardisik 2 ham olcum <= DANGER_DIST_CM ise 5'li ortalamayi beklemeden acil fren */
+	        if ((dist > 0U) && (dist <= DANGER_DIST_CM)) {
+	          if (danger_hit_cnt < FAST_ESTOP_HITS) {
+	            danger_hit_cnt++;
+	          }
+	        } else {
+	          danger_hit_cnt = 0U;
+	        }
+
+	        uint8_t avg_dist = Distance_FilterAvg((uint8_t)dist);
+	        g_distance_cm = (danger_hit_cnt >= FAST_ESTOP_HITS) ? (uint8_t)dist : avg_dist;
 	      }
 
 	      /* 2) Her 40 ms'de bir guvenlik karari ver, Kit 2'ye UART bas ve yeni olcumu tetikle */
@@ -226,14 +250,34 @@ int main(void)
 
 	  #if (HOME_TEST_MODE && SIMULATE_SENSOR)
 	        /* Sensor olmadan evde yazilim testi */
-	        g_distance_cm = test_distance_cm;
+	        g_distance_cm  = test_distance_cm;
+	        g_sensor_fault = 0U;
+	        danger_hit_cnt = 0U;
 	  #else
+	        /* Onceki tetikten beri echo gelmediyse timeout sayacini artir */
+	        if (trigger_started != 0U) {
+	          if (echo_seen_cycle == 0U) {
+	            if (missed_echo_cnt < ECHO_TIMEOUT_LIMIT) {
+	              missed_echo_cnt++;
+	            }
+	            if (missed_echo_cnt >= ECHO_TIMEOUT_LIMIT) {
+	              g_sensor_fault = 1U;
+	              g_distance_cm  = 0U;
+	              danger_hit_cnt = 0U;
+	            }
+	          }
+	        }
+	        echo_seen_cycle = 0U;
+	        trigger_started = 1U;
+
 	        /* Gercek HC-SR04 sensorunu tetikle */
 	        HCSR04_Trigger();
 	  #endif
 
-	        /* 20 cm esik kontrolu (0 cm hatali okumasini engellemek icin > 0 sarti) */
-	        if ((g_distance_cm > 0U) && (g_distance_cm <= DANGER_DIST_CM)) {
+	        /* Sensor arizasi, ardisik 2 ham tehlike veya filtrelenmis <= 20 cm -> Acil Fren */
+	        if ((g_sensor_fault != 0U) ||
+	            (danger_hit_cnt >= FAST_ESTOP_HITS) ||
+	            ((g_distance_cm > 0U) && (g_distance_cm <= DANGER_DIST_CM))) {
 	          g_emergency_stop = 1U;
 	        } else {
 	          g_emergency_stop = 0U;
