@@ -150,6 +150,9 @@ int main(void)
         DrivingState_t local_car;
         UartComm_GetState(&local_car);
 
+        // Zamani kopyadan sonra oku: araya giren yeni paket (now - tick) farkini eksiye dusurup sahte Fail-Safe yapmasin
+        now = HAL_GetTick();
+
         // Direksiyon servosunu hedef aciya yumusakca yaklastir ve anlik aciyi kaydet
         current_angle = Smooth_Servo(local_car.steering_angle);
 

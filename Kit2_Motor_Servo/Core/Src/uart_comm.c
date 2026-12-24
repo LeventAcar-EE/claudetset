@@ -9,6 +9,9 @@
 #define UART_TX_QUEUE_LEN       8U
 #define UART_TX_QUEUE_MASK      (UART_TX_QUEUE_LEN - 1U)
 
+/* Kit 3 paketi ~0.35 ms surer ve 40 ms'de bir gelir: daha uzun bosluk = yeni paket basi */
+#define KIT3_BYTE_GAP_MS        5U
+
 typedef struct
 {
     uint8_t data[SBW_UART_MAX_FRAME_LEN];
@@ -26,6 +29,7 @@ static SbwUartParser_t  s_kit1_parser;
 static uint8_t          s_kit3_rx_byte      = 0U;
 static uint8_t          s_kit3_rx_buf[4]    = {0};
 static uint8_t          s_kit3_rx_idx       = 0U;
+static uint32_t         s_kit3_last_rx_tick = 0U;
 static volatile uint8_t kit3_bridge_pending = 0U;
 
 /* Kit 4 (UART5) parser ve non-blocking TX kuyrugu */
@@ -302,6 +306,13 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
         HAL_UART_Receive_IT(&huart3, &s_kit1_rx_byte, 1U);
     } else if (huart->Instance == UART4) {
         /* Kit 3 -> Kit 2: [0xAA][estop][dist_cm][estop^dist_cm] */
+        /* 170 cm = 0xAA basliga benzer; baytlar arasi bosluk uzunsa paketi bastan say */
+        uint32_t rx_tick = HAL_GetTick();
+        if ((rx_tick - s_kit3_last_rx_tick) > KIT3_BYTE_GAP_MS) {
+            s_kit3_rx_idx = 0U;
+        }
+        s_kit3_last_rx_tick = rx_tick;
+
         if (s_kit3_rx_idx == 0U) {
             if (s_kit3_rx_byte == UART_HEADER_BYTE) {
                 s_kit3_rx_buf[0] = s_kit3_rx_byte;
@@ -316,7 +327,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
                 uint8_t dist  = s_kit3_rx_buf[2];
                 uint8_t csum  = s_kit3_rx_buf[3];
 
-                if (csum == (uint8_t)(estop ^ dist)) {
+                if ((csum == (uint8_t)(estop ^ dist)) && (estop <= 1U)) {
                     myCar.emergency_stop    = estop;
                     myCar.distance_cm       = dist;
                     myCar.last_rx_kit3_tick = HAL_GetTick();
