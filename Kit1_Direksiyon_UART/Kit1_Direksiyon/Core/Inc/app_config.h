@@ -18,7 +18,7 @@
 /* Steering: HW-040 encoder driven by the wheel shaft through 2 gears  */
 /* ------------------------------------------------------------------ */
 #define ENC_COUNTS_PER_REV      80      /* 20 detents x 4 edges (TIM encoder TI1+TI2) */
-#define WHEEL_GEAR_TEETH        40      /* teeth on wheel-shaft gear   -> MEASURE & UPDATE */
+#define WHEEL_GEAR_TEETH        50      /* teeth on wheel-shaft gear   -> MEASURE & UPDATE */
 #define ENC_GEAR_TEETH          20      /* teeth on encoder-shaft gear -> MEASURE & UPDATE */
 #define STEER_INVERT            0       /* 1 if turning RIGHT gives a NEGATIVE angle   */
 #define STEER_LIMIT_DEG_X10     1440    /* output clamp: +/-144.0 deg                  */
