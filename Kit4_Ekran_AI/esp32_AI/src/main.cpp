@@ -6,7 +6,7 @@
 #include "uart_link.h"
 
 #define WINDOW_INTERVAL_MS   5000
-#define MAX_TEST_WINDOWS     6      /* 0 yapilirsa sinirsiz calisir */
+#define MAX_TEST_WINDOWS     0      /* 0 yapilirsa sinirsiz calisir */
 #define USE_SIMULATED_DATA   0      /* 0: Kit 4 UART verisi, 1: sahte test verisi */
 
 TelemetrySummary_t telemetry_data = {0};

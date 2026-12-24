@@ -3,7 +3,7 @@
 //
 
 #include "LCD_Dashboard.h"
-#include "ST7735.h"
+#include "st7735.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -253,7 +253,8 @@ static void RenderSteeringYoke(float angle_deg, uint8_t erase_prev)
     Point2D_t curr_hole_l[YOKE_HOLE_CNT];
     Point2D_t curr_hub[YOKE_HUB_CNT];
 
-    float rad = angle_deg * DEG_TO_RAD;
+    // Ekran MAD_CTL=0xE0 yonu nedeniyle yalnizca poligon cizimi ters aci ile doner; metin gercek isaretini korur
+    float rad = -angle_deg * DEG_TO_RAD;
     float s = sinf(rad);
     float c = cosf(rad);
 
@@ -296,8 +297,9 @@ static void RenderWheels(float left_deg, float right_deg, uint8_t erase_prev)
     Point2D_t curr_l[WHEEL_POLY_CNT];
     Point2D_t curr_r[WHEEL_POLY_CNT];
 
-    float rad_l = left_deg * DEG_TO_RAD;
-    float rad_r = right_deg * DEG_TO_RAD;
+    // Ekran MAD_CTL=0xE0 yonu nedeniyle yalnizca poligon cizimi ters aci ile doner; metin gercek isaretini korur
+    float rad_l = -left_deg * DEG_TO_RAD;
+    float rad_r = -right_deg * DEG_TO_RAD;
 
     TransformPolygon(wheel_model, curr_l, WHEEL_POLY_CNT, WHEEL_L_CX, WHEEL_CY, sinf(rad_l), cosf(rad_l));
     TransformPolygon(wheel_model, curr_r, WHEEL_POLY_CNT, WHEEL_R_CX, WHEEL_CY, sinf(rad_r), cosf(rad_r));

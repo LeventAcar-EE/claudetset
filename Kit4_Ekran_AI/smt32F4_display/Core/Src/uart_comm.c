@@ -183,6 +183,10 @@ HAL_StatusTypeDef UartComm_SendFrameToKit2(uint8_t msg_id, const uint8_t *payloa
         return HAL_ERROR;
     }
 
+    if (s_huart_kit2->gState != HAL_UART_STATE_READY) {
+        return HAL_BUSY;
+    }
+
     frame_len = SbwUart_PackFrame(msg_id, payload, len, tx_buf);
     if (frame_len == 0U) {
         return HAL_ERROR;

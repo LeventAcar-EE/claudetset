@@ -135,6 +135,13 @@ int main(void)
       // Kit 3'ten UART4 ile yeni veri geldiyse vakit kaybetmeden UART5 (0x10 -> Kit 4) hattina bas
       UartComm_BridgeKit3_Process();
 
+      // Acil fren bayragi aktifse 5 ms beklemeden aninda frenle (Motor_Set sadece main icinde cagrilir, ISR yarisi yok)
+      if (myCar.emergency_stop != 0U) {
+        Motor_Set(Motor_brake, 0U);
+        applied_speed = 0U;
+        sys_status    = 1U; // SBW_SYS_ESTOP (Acil Fren)
+      }
+
       // 1) Her 5 ms'de bir servo + motor + Fail-Safe kontrolu
       if ((now - last_servo_tick) >= Servo_Period_ms) {
         last_servo_tick = now;
