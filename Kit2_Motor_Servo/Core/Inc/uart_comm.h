@@ -16,7 +16,7 @@ extern "C" {
 #endif
 
 #ifndef HOME_TEST_MODE
-#define HOME_TEST_MODE          1U
+#define HOME_TEST_MODE          0U
 #endif
 
 #ifndef Servo_Period_ms
