@@ -7,6 +7,9 @@
 #include <math.h>
 #include <stdio.h>
 
+/* [REVIEW] Hiz kadrani olcegi (m/dk). Arac 0..8 km/h = 0..133 m/dk; eskiden 160 (km/h olcegi). */
+#define DASH_SPEED_MAX_MPM  140U
+
 #define DEG_TO_RAD          0.0174532925f
 
 // Direksiyon sinir kutusu: x0=100, x1=160, y0=80, y1=128
@@ -262,7 +265,7 @@ static void DrawSpeedometerStatic(uint16_t color)
     ST7735_DrawChar(80, 5, '/', color, ST7735_BLACK, 1);
     ST7735_DrawChar(85, 5, 'd', color, ST7735_BLACK, 1);
     ST7735_DrawChar(90, 5, 'k', color, ST7735_BLACK, 1);
-    ST7735_DrawSpeedLines(160, 47, 39, -210, 30, 60, 40, color, ST7735_BLACK);
+    ST7735_DrawSpeedLines(DASH_SPEED_MAX_MPM, 47, 39, -210, 30, 60, 40, color, ST7735_BLACK); /* [REVIEW] 160 -> 140 m/dk */
 }
 
 static void RenderSteeringYoke(float angle_deg, uint8_t erase_prev, uint16_t color, uint8_t force_redraw)
@@ -411,7 +414,7 @@ static void dashboard_UpdateSpeed(void)
             dash.displayed_speed += diff * 0.2f;
         }
 
-        float rad_start = (-210.0f + (dash.displayed_speed) / 160.0f * 240.0f) * DEG_TO_RAD;
+        float rad_start = (-210.0f + (dash.displayed_speed) / (float)DASH_SPEED_MAX_MPM * 240.0f) /* [REVIEW] 160 -> DASH_SPEED_MAX_MPM */ * DEG_TO_RAD;
         uint16_t x0 = 60 + (int16_t)(30 * cosf(rad_start));
         uint16_t y0 = 40 - (int16_t)(23 * sinf(rad_start));
 
@@ -499,7 +502,7 @@ static void dashboard_UpdateWheels(void)
 
 void dashboard_SetSpeed(const uint16_t speed)
 {
-    uint16_t clamped = (speed <= 160U) ? speed : 160U;
+    uint16_t clamped = (speed <= DASH_SPEED_MAX_MPM) ? speed : DASH_SPEED_MAX_MPM; /* [REVIEW] 160 -> 140 m/dk */
     if (dash.target_speed != clamped)
     {
         dash.target_speed = clamped;

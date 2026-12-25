@@ -17,19 +17,20 @@ static uint32_t last_window_ms = 0;
 static uint32_t sent_windows   = 0;
 
 #if USE_SIMULATED_DATA
+/* [REVIEW] sahte hizlar m/dk olcegine cekildi (arac 0..133 m/dk = 0..8 km/h) */
 static void load_simulated_telemetry(uint32_t step, TelemetrySummary_t *out)
 {
     switch (step % 3) {
         case 0:
-            out->avg_speed = 68; out->max_speed = 76; out->hard_brakes = 0;
+            out->avg_speed = 50; out->max_speed = 60; out->hard_brakes = 0;
             out->rapid_accel = 0; out->following_violation = 0; out->steering_variance = 8;
             break;
         case 1:
-            out->avg_speed = 98; out->max_speed = 122; out->hard_brakes = 3;
+            out->avg_speed = 105; out->max_speed = 130; out->hard_brakes = 3;
             out->rapid_accel = 4; out->following_violation = 60; out->steering_variance = 22;
             break;
         case 2:
-            out->avg_speed = 74; out->max_speed = 80; out->hard_brakes = 0;
+            out->avg_speed = 55; out->max_speed = 62; out->hard_brakes = 0;
             out->rapid_accel = 1; out->following_violation = 5; out->steering_variance = 65;
             break;
     }

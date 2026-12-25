@@ -42,7 +42,7 @@ static void agg_add_steer(float angle_deg)
 
 static void agg_add_telemetry(const SbwTelemetryMsg_t *tlm)
 {
-    uint8_t spd   = tlm->speed_kmh;
+    uint8_t spd   = tlm->speed_kmh; /* [REVIEW] deger m/dk (0..133) */
     uint8_t estop = ((tlm->status_flags & SBW_TLM_FLAG_ESTOP) != 0U) ? 1U : 0U;
 
     s_agg.speed_samples++;
@@ -59,11 +59,11 @@ static void agg_add_telemetry(const SbwTelemetryMsg_t *tlm)
         int16_t delta = (int16_t)spd - (int16_t)s_agg.prev_speed;
         bool estop_edge = (estop != 0U && s_agg.prev_estop == 0U);
 
-        if ((delta <= -HARD_BRAKE_DELTA_KMH || estop_edge) && s_agg.brake_cooldown == 0U) {
+        if ((delta <= -HARD_BRAKE_DELTA_MPM || estop_edge) && s_agg.brake_cooldown == 0U) {
             s_agg.hard_brakes++;
             s_agg.brake_cooldown = EVENT_COOLDOWN_SAMPLES;
         }
-        if (delta >= RAPID_ACCEL_DELTA_KMH && s_agg.accel_cooldown == 0U) {
+        if (delta >= RAPID_ACCEL_DELTA_MPM && s_agg.accel_cooldown == 0U) {
             s_agg.rapid_accel++;
             s_agg.accel_cooldown = EVENT_COOLDOWN_SAMPLES;
         }

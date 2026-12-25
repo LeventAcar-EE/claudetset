@@ -11,9 +11,10 @@
 #define ESP_UART_TX_PIN         17
 #define ESP_UART_RX_BUF_SIZE    2048U
 
-/* Pencere icinde olay tespit esikleri (gercek arac olcegine gore ayarlanabilir) */
-#define HARD_BRAKE_DELTA_KMH    8     /* 100 ms orneklemede ani hiz dususu esigi */
-#define RAPID_ACCEL_DELTA_KMH   8     /* 100 ms orneklemede ani hiz artisi esigi */
+/* Pencere icinde olay tespit esikleri [REVIEW] m/dk olcegine guncellendi (arac 0..133 m/dk = 0..8 km/h).
+ * Kit2 hizi 500 ms'de bir gunceller; ESP32 100 ms'de bir alir, yani degisim tek ornekte gorunur. */
+#define HARD_BRAKE_DELTA_MPM    40    /* bir guncellemede >= 40 m/dk (2.4 km/h) dusus = sert fren   (eskiden 8 km/h) */
+#define RAPID_ACCEL_DELTA_MPM   30    /* bir guncellemede >= 30 m/dk (1.8 km/h) artis = ani hizlanma (eskiden 8 km/h) */
 #define EVENT_COOLDOWN_SAMPLES  5U    /* Ayni fren/gaz olayini 500 ms icinde cift sayma */
 #define FOLLOW_WARN_DIST_CM     30U   /* Takip ihlali mesafe esigi (cm) */
 

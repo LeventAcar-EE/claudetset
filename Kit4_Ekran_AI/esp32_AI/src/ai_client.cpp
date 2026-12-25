@@ -46,7 +46,7 @@ static String aiClient_SetPrompt(const char *model_name,
                                  const TelemetrySummary_t *telemetry,
                                  const DriverHistory_t *history)
 {
-    char input_buf[280];
+    char input_buf[360]; /* [REVIEW] 280 -> 360: m/dk aciklamasi icin */
 
     DrivingProfile_t dom_prof = (history != NULL) ? history->dominant_profile : Profile_Normal;
     uint8_t trust_score       = (history != NULL) ? history->overall_trust_score : 80;
@@ -56,7 +56,7 @@ static String aiClient_SetPrompt(const char *model_name,
 
     snprintf(input_buf, sizeof(input_buf),
              "[HISTORY: Dominant=%s, Trust=%u/100, BrakeScore=%u/100, LaneScore=%u/100, Windows=%u] | "
-             "[LIVE 5s: AvgSpeed=%u km/h, MaxSpeed=%u km/h, HardBrakes=%u, RapidAccel=%u, FollowingViolation=%u%%, SteeringVar=%u]",
+             "[LIVE 5s: AvgSpeed=%u m/min, MaxSpeed=%u m/min (vehicle range 0-133 m/min = 0-8 km/h), HardBrakes=%u, RapidAccel=%u, FollowingViolation=%u%%, SteeringVar=%u]",
              ai_client_profile_to_str(dom_prof),
              trust_score,
              brake_score,

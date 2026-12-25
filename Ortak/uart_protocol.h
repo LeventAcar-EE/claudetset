@@ -127,7 +127,7 @@ typedef struct
 /* 0x30: Ek Telemetri Paketi (8 byte payload) */
 typedef struct
 {
-    uint8_t speed_kmh;          /* 0..160 km/h olceklenmis hiz          */
+    uint8_t speed_kmh;          /* [REVIEW] hiz m/dk (0..133 = 0..8 km/h); alan adi uyumluluk icin degismedi */
     uint8_t obstacle_dist_cm;   /* 0..255 cm                            */
     uint8_t motor_direction;    /* SbwDirection_t                       */
     uint8_t status_flags;       /* SBW_TLM_FLAG_* bit maskesi           */
@@ -156,13 +156,7 @@ static inline uint8_t SbwProto_CalcChecksum(const uint8_t data[8])
     return cs;
 }
 
-static inline uint8_t SbwProto_SpeedPctToKmh(uint8_t applied_speed_pct)
-{
-    if (applied_speed_pct >= 50U) {
-        return 160U;
-    }
-    return (uint8_t)(((uint16_t)applied_speed_pct * 160U + 25U) / 50U);
-}
+/* [REVIEW] SbwProto_SpeedPctToKmh (gucten 0..160 km/h donusumu) kaldirildi: hiz artik Kit2'de m/dk olarak olculuyor. */
 
 /* ------------------------------------------------------------------ */
 /* Payload Serialize / Deserialize (Little-Endian, 8 byte)            */
