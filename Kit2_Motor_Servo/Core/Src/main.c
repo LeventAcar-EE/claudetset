@@ -41,6 +41,9 @@
 #define WHEEL_CIRCUM_MM_X10       2042U  /* pi * 65 mm * 10 = 204.2 mm (tam sayi m/dk hesabi) */
 #define AEB_MIN_SPEED_MPM         20U    /* Acil fren yalnizca speed >= 20 m/dk iken aktif */
 #define SPEED_SENSOR_STALL_TICKS  3U     /* 3 x 500 ms = 1.5 sn motor aktifken 0 darbe -> hiz arizasi */
+/* [REVIEW] YENI: hiz sensoru arizaliyken hizi uygulanan gucten tahmin et (direksiyon hassasiyeti + acil fren icin).
+   applied_speed 50 (= tam gaz, Motor_max %50) iken aracin m/dk hizi -> tam gazda olculen hizla GUNCELLE */
+#define SPEED_EST_MPM_AT_FULL     40U
 
 /* USER CODE END PD */
 
@@ -59,6 +62,10 @@ static volatile uint32_t g_measured_rpm       = 0U;
 static volatile uint8_t  g_measured_m_per_min = 0U;
 volatile uint8_t         g_fault_flags        = 0U;
 volatile uint8_t         g_test_fault_mask    = 0U; /* Live Expressions ile ariza bit testi (normalde 0) */
+volatile uint8_t         g_effective_mpm      = 0U; /* [REVIEW] YENI: direksiyon/fren icin kullanilan hiz (Live Expressions) */
+#if HOME_TEST_MODE
+volatile uint8_t         test_speed_mpm       = 0U; /* [REVIEW] YENI: masada hassasiyet testi; 0 = sensor, >0 = bu hiz kullanilir */
+#endif
 
 /* USER CODE END PV */
 
@@ -70,6 +77,23 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+/* [REVIEW] YENI: direksiyon hassasiyeti ve acil fren icin hiz. Sensor arizaliysa hizi uygulanan gucten tahmin eder
+   (eskiden ariza = 0 m/dk -> yuksek hizda tam hassasiyet ve acil fren hic devreye girmiyordu). */
+static uint8_t Kit2_EffectiveSpeed(uint8_t measured_mpm, uint8_t sensor_fault, uint8_t applied_speed)
+{
+  uint8_t mpm = measured_mpm;
+  if (sensor_fault != 0U) {
+    uint32_t est = ((uint32_t)applied_speed * SPEED_EST_MPM_AT_FULL) / 50U;
+    mpm = (uint8_t)((est > 255U) ? 255U : est);
+  }
+#if HOME_TEST_MODE
+  if (test_speed_mpm != 0U) {
+    mpm = test_speed_mpm;
+  }
+#endif
+  g_effective_mpm = mpm;
+  return mpm;
+}
 
 /* USER CODE END 0 */
 
@@ -143,7 +167,9 @@ int main(void)
       UartComm_BridgeKit3_Process(fault_flags);
 
       // Acil fren yalnizca hiz >= 20 m/dk iken 5 ms beklemeden aninda devreye girer
-      if ((myCar.emergency_stop != 0U) && (g_measured_m_per_min >= AEB_MIN_SPEED_MPM)) {
+      // [REVIEW] DEGISTI: g_measured_m_per_min yerine etkin hiz (sensor arizasinda tahmin)
+      if ((myCar.emergency_stop != 0U) &&
+          (Kit2_EffectiveSpeed(g_measured_m_per_min, speed_sensor_fault, applied_speed) >= AEB_MIN_SPEED_MPM)) {
         Motor_Set(Motor_brake, 0U);
         applied_speed = 0U;
         sys_status    = SBW_SYS_ESTOP;
@@ -160,7 +186,7 @@ int main(void)
         // Zamani kopyadan sonra oku: araya giren yeni paket (now - tick) farkini eksiye dusurup sahte Fail-Safe yapmasin
         now = HAL_GetTick();
 
-        uint8_t speed_mpm    = g_measured_m_per_min;
+        uint8_t speed_mpm    = Kit2_EffectiveSpeed(g_measured_m_per_min, speed_sensor_fault, applied_speed); // [REVIEW] DEGISTI: etkin hiz
         uint8_t kit1_timeout = (local_car.kit1_rx_valid == 0U) ||
                                ((now - local_car.last_rx_kit1_tick) >= FailSafe_Timeout_ms);
         uint8_t kit3_timeout = (local_car.kit3_rx_valid == 0U) ||
@@ -172,6 +198,12 @@ int main(void)
         // Acil fren yalnizca speed >= 20 m/dk iken aktif, 200 ms paket gelmediyse Fail-Safe'e gec, degilse sur
         if ((local_car.emergency_stop != 0U) && (speed_mpm >= AEB_MIN_SPEED_MPM)) {
           Motor_Set(Motor_brake, 0U);
+          applied_speed = 0U;
+          sys_status    = SBW_SYS_ESTOP;
+        } else if ((local_car.emergency_stop != 0U) && (local_car.direction == Motor_forward)) {
+          // [REVIEW] YENI: 20 m/dk altinda engel varken ileri surus engellenir (motor durur, geri vitese izin var).
+          // Eskiden bu durumda motor normal suruluyordu: yavas giden arac engele carpabiliyordu.
+          Motor_Set(Motor_stop, 0U);
           applied_speed = 0U;
           sys_status    = SBW_SYS_ESTOP;
         } else if (kit1_timeout || kit3_timeout) {
