@@ -44,9 +44,9 @@ uint8_t Actuators_IsServoHealthy(void)
 }
 
 /* Slew-rate + lineer hiz-duyarli direksiyon hassasiyeti (tam sayi, float yok):
- * 0..15 m/dk  -> %100 (+/-35 deg -> +/-389 us)
- * 15..90 m/dk -> lineer %100 -> %29
- * 90+ m/dk    -> %29 (~+/-10 deg -> +/-113 us) */
+ * 0..17 m/dk   (0..1 km/h) -> %100 (+/-35 deg -> +/-389 us)
+ * 17..133 m/dk (1..8 km/h) -> lineer %100 -> %29
+ * 133+ m/dk    (8 km/h)    -> %29 (~+/-10 deg -> +/-113 us)  [REVIEW] araliklar actuators.h'den */
 uint8_t Smooth_Servo(uint8_t target_cmd, uint8_t speed_mpm) {
   // Mekanik koruma: 180 ustu deger gelirse sinirda kilitle
   if (target_cmd > 180U) {

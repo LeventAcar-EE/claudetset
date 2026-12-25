@@ -35,15 +35,20 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+/* ---------------- Hiz olcumu (FC-33 / LM393, PC0 EXTI) [REVIEW] yeniden yazildi ----------------
+ * Aracin hiz araligi 0..8 km/h  =  0..133 m/dk  (1 km/h = 16.67 m/dk).
+ * Teker: 65 mm cap -> cevre = pi * 65 = 204.2 mm. Disk: 20 yarik.
+ *   m/dk = darbe * 60000 * 0.2042 / (20 * gecen_ms) = darbe * 12252 / (20 * gecen_ms)
+ * 8 km/h = 133 m/dk = 653 rpm = 218 darbe/s (darbeler arasi 4.6 ms) -> 500 ms'de ~109 darbe. */
 #define SPEED_DISK_SLOTS          20U    /* Enkoder diskindeki delik/yarik sayisi */
+#define WHEEL_CIRCUM_MM_X10       2042U  /* pi * 65 mm * 10 = 204.2 mm (tam sayi hesap) */
 #define SPEED_CALC_PERIOD_MS      500U   /* 500 ms'de bir RPM ve m/dk hesabi */
-#define SPEED_DEBOUNCE_MS         4U     /* Elektriksel gurultu filtresi */
-#define WHEEL_CIRCUM_MM_X10       2042U  /* pi * 65 mm * 10 = 204.2 mm (tam sayi m/dk hesabi) */
-#define AEB_MIN_SPEED_MPM         20U    /* Acil fren yalnizca speed >= 20 m/dk iken aktif */
+#define SPEED_DEBOUNCE_MS         2U     /* [REVIEW] 4 -> 2 ms: 8 km/h'de darbeler 4.6 ms arali, 4 ms sinira cok yakindi */
+#define SPEED_MAX_MPM             133U   /* 8 km/h: aracin azami hizi (m/dk) */
+#define AEB_MIN_SPEED_MPM         20U    /* Acil fren yalnizca hiz >= 20 m/dk (1.2 km/h) iken sert fren */
 #define SPEED_SENSOR_STALL_TICKS  3U     /* 3 x 500 ms = 1.5 sn motor aktifken 0 darbe -> hiz arizasi */
-/* [REVIEW] YENI: hiz sensoru arizaliyken hizi uygulanan gucten tahmin et (direksiyon hassasiyeti + acil fren icin).
-   applied_speed 50 (= tam gaz, Motor_max %50) iken aracin m/dk hizi -> tam gazda olculen hizla GUNCELLE */
-#define SPEED_EST_MPM_AT_FULL     40U
+/* Hiz sensoru arizaliyken hiz uygulanan gucten tahmin edilir: applied_speed 50 (tam gaz) = 8 km/h */
+#define SPEED_EST_MPM_AT_FULL     SPEED_MAX_MPM
 
 /* USER CODE END PD */
 
@@ -60,6 +65,8 @@ static volatile uint32_t g_speed_pulse_count  = 0U;
 static volatile uint32_t g_last_pulse_tick    = 0U;
 static volatile uint32_t g_measured_rpm       = 0U;
 static volatile uint8_t  g_measured_m_per_min = 0U;
+static uint8_t           s_speed_sensor_fault = 0U; /* [REVIEW] main() icinden buraya tasindi */
+static uint8_t           s_speed_stall_cnt    = 0U;
 volatile uint8_t         g_fault_flags        = 0U;
 volatile uint8_t         g_test_fault_mask    = 0U; /* Live Expressions ile ariza bit testi (normalde 0) */
 volatile uint8_t         g_effective_mpm      = 0U; /* [REVIEW] YENI: direksiyon/fren icin kullanilan hiz (Live Expressions) */
@@ -77,6 +84,47 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+/* [REVIEW] YENI: 500 ms'de bir darbe sayisindan RPM ve m/dk hesaplar (float yok), hiz sensoru arizasini izler.
+ * applied_speed: motora uygulanan guc (0..50). */
+static void Speed_Process(uint32_t now, uint8_t applied_speed)
+{
+  static uint32_t last_speed_tick = 0U;
+  uint32_t elapsed_ms = now - last_speed_tick;
+  if (elapsed_ms < SPEED_CALC_PERIOD_MS) {
+    return;
+  }
+  last_speed_tick = now;
+
+  /* Darbe sayacini kesmeye karsi korumali oku ve sifirla */
+  uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+  uint32_t pulses = g_speed_pulse_count;
+  g_speed_pulse_count = 0U;
+  __set_PRIMASK(primask);
+
+  uint32_t denom = SPEED_DISK_SLOTS * elapsed_ms;
+  /* RPM = darbe * 60000 / (yarik * gecen_ms) */
+  g_measured_rpm = (pulses * 60000U) / denom;
+  /* m/dk = darbe * 6 * 2042 / (yarik * gecen_ms), yuvarlamali */
+  uint32_t m_per_min = ((pulses * 6U * WHEEL_CIRCUM_MM_X10) + (denom / 2U)) / denom;
+  if (m_per_min > 255U) {
+    m_per_min = 255U;
+  }
+  g_measured_m_per_min = (uint8_t)m_per_min;
+
+  /* Motor surulurken 1.5 sn boyunca 0 darbe -> hiz sensoru kopuk/arizali */
+  if ((applied_speed >= 10U) && (pulses == 0U)) {
+    if (s_speed_stall_cnt < SPEED_SENSOR_STALL_TICKS) {
+      s_speed_stall_cnt++;
+    }
+    if (s_speed_stall_cnt >= SPEED_SENSOR_STALL_TICKS) {
+      s_speed_sensor_fault = 1U;
+    }
+  } else {
+    s_speed_stall_cnt    = 0U;
+    s_speed_sensor_fault = 0U;
+  }
+}
 /* [REVIEW] YENI: direksiyon hassasiyeti ve acil fren icin hiz. Sensor arizaliysa hizi uygulanan gucten tahmin eder
    (eskiden ariza = 0 m/dk -> yuksek hizda tam hassasiyet ve acil fren hic devreye girmiyordu). */
 static uint8_t Kit2_EffectiveSpeed(uint8_t measured_mpm, uint8_t sensor_fault, uint8_t applied_speed)
@@ -146,10 +194,7 @@ int main(void)
   uint8_t  applied_speed      = 0U;
   uint8_t  sys_status         = SBW_SYS_FAILSAFE;
   uint8_t  fault_flags        = 0U;
-  uint8_t  speed_sensor_fault = 0U;
-  uint8_t  speed_stall_cnt    = 0U;
 
-  uint32_t last_speed_tick = HAL_GetTick();
 
   /* USER CODE END 2 */
 
@@ -169,7 +214,7 @@ int main(void)
       // Acil fren yalnizca hiz >= 20 m/dk iken 5 ms beklemeden aninda devreye girer
       // [REVIEW] DEGISTI: g_measured_m_per_min yerine etkin hiz (sensor arizasinda tahmin)
       if ((myCar.emergency_stop != 0U) &&
-          (Kit2_EffectiveSpeed(g_measured_m_per_min, speed_sensor_fault, applied_speed) >= AEB_MIN_SPEED_MPM)) {
+          (Kit2_EffectiveSpeed(g_measured_m_per_min, s_speed_sensor_fault, applied_speed) >= AEB_MIN_SPEED_MPM)) {
         Motor_Set(Motor_brake, 0U);
         applied_speed = 0U;
         sys_status    = SBW_SYS_ESTOP;
@@ -186,7 +231,7 @@ int main(void)
         // Zamani kopyadan sonra oku: araya giren yeni paket (now - tick) farkini eksiye dusurup sahte Fail-Safe yapmasin
         now = HAL_GetTick();
 
-        uint8_t speed_mpm    = Kit2_EffectiveSpeed(g_measured_m_per_min, speed_sensor_fault, applied_speed); // [REVIEW] DEGISTI: etkin hiz
+        uint8_t speed_mpm    = Kit2_EffectiveSpeed(g_measured_m_per_min, s_speed_sensor_fault, applied_speed); // [REVIEW] DEGISTI: etkin hiz
         uint8_t kit1_timeout = (local_car.kit1_rx_valid == 0U) ||
                                ((now - local_car.last_rx_kit1_tick) >= FailSafe_Timeout_ms);
         uint8_t kit3_timeout = (local_car.kit3_rx_valid == 0U) ||
@@ -226,7 +271,7 @@ int main(void)
         if (kit1_timeout || ((local_car.kit1_flags & SBW_CMD_FLAG_SENSOR_FAULT) != 0U)) {
           new_faults |= (uint8_t)(KIT2_FAULT_BIT_STEERING | KIT2_FAULT_BIT_THROTTLE);
         }
-        if (speed_sensor_fault != 0U) {
+        if (s_speed_sensor_fault != 0U) {
           new_faults |= KIT2_FAULT_BIT_THROTTLE;
         }
         if (!Actuators_IsServoHealthy()) {
@@ -239,41 +284,8 @@ int main(void)
         g_fault_flags = fault_flags;
       }
 
-      // 2) Her 500 ms'de bir LM393 darbe sayisindan tam sayi RPM ve m/dk hesapla (float yok)
-      if ((now - last_speed_tick) >= SPEED_CALC_PERIOD_MS) {
-        uint32_t elapsed_ms = now - last_speed_tick;
-        last_speed_tick = now;
-
-        uint32_t primask = __get_PRIMASK();
-        __disable_irq();
-        uint32_t pulses = g_speed_pulse_count;
-        g_speed_pulse_count = 0U;
-        __set_PRIMASK(primask);
-
-        uint32_t denom = SPEED_DISK_SLOTS * elapsed_ms;
-        /* RPM = (darbe * 60000) / (delik_sayisi * gecen_sure_ms) */
-        g_measured_rpm = (pulses * 60000U) / denom;
-
-        /* m/dk = RPM * (pi * 0.065 m) = (darbe * 6 * 2042) / (delik_sayisi * gecen_sure_ms) */
-        uint32_t m_per_min = ((pulses * 6U * WHEEL_CIRCUM_MM_X10) + (denom / 2U)) / denom;
-        if (m_per_min > 255U) {
-          m_per_min = 255U;
-        }
-        g_measured_m_per_min = (uint8_t)m_per_min;
-
-        /* Motor aktif surulurken 1.5 sn boyunca 0 darbe gelirse hiz sensoru kopuk/arizali */
-        if ((applied_speed >= 10U) && (pulses == 0U)) {
-          if (speed_stall_cnt < SPEED_SENSOR_STALL_TICKS) {
-            speed_stall_cnt++;
-          }
-          if (speed_stall_cnt >= SPEED_SENSOR_STALL_TICKS) {
-            speed_sensor_fault = 1U;
-          }
-        } else {
-          speed_stall_cnt    = 0U;
-          speed_sensor_fault = 0U;
-        }
-      }
+      // 2) Her 500 ms'de bir hiz (RPM, m/dk) hesabi ve hiz sensoru ariza kontrolu [REVIEW] fonksiyona tasindi
+      Speed_Process(now, applied_speed);
 
       // 3) Her 50 ms'de bir UART5 telemetri yayini (0x20, 0x21 ve 100 ms'de bir 0x30 + 0x10)
       if ((now - last_tx_tick) >= Telemetry_Period_ms) {

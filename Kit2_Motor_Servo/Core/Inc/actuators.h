@@ -13,12 +13,12 @@
 #define Servo_Wheel_Min_us          1111U // Tam sol siniri (-35 derece -> 55 deg)
 #define Servo_Wheel_Max_us          1889U // Tam sag siniri (+35 derece -> 125 deg)
 
-/* Hiz-duyarli lineer direksiyon hassasiyeti (m/dk, float yok):
- * 0..15 m/dk  -> %100 (+/-35 deg -> +/-389 us)
- * 15..90 m/dk -> lineer %100 -> %29
- * 90+ m/dk    -> %29 (~+/-10 deg -> +/-113 us) */
-#define STEER_START_MPM     15U   // 0..15 m/dk: %100 hassasiyet
-#define STEER_FULL_MPM      90U   // 90+ m/dk: sabit alt sinir
+/* Hiz-duyarli lineer direksiyon hassasiyeti (m/dk, float yok) [REVIEW] 0..8 km/h araligina gore guncellendi:
+ * 0..17 m/dk   (0..1 km/h)  -> %100 (+/-35 deg -> +/-389 us)
+ * 17..133 m/dk (1..8 km/h)  -> lineer %100 -> %29
+ * 133+ m/dk    (8 km/h)     -> %29 (~+/-10 deg -> +/-113 us) */
+#define STEER_START_MPM     17U   // 1 km/h: bu hiza kadar %100 hassasiyet (eskiden 15)
+#define STEER_FULL_MPM      133U  // 8 km/h: azami hizda sabit alt sinir (eskiden 90 = 5.4 km/h)
 #define STEER_SENS_MIN_PCT  29U   // +/-10 deg / +/-35 deg ~= %29
 
 #define Servo_Step_us       10U   // Slew-rate adim miktari (us)
