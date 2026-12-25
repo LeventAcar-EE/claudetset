@@ -25,7 +25,6 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
-#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -57,62 +56,56 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-/* ===================== TEST VE GUVENLIK AYARLARI ===================== */
-#define HOME_TEST_MODE       0U  // 1: Evde test (USART2 PC log + Live Expressions), 0: Arac uzeri (Sadece Kit 2)
-#define SIMULATE_SENSOR      0U  // 1: HC-SR04 takili degilken test_distance_cm ile simule et, 0: Gercek sensor
+#define HOME_TEST_MODE      0
+#define SIMULATE_SENSOR     0
 
-#define DANGER_DIST_CM       20U // 20 cm ve alti -> Acil Fren + Buzzer
-#define FILTER_SAMPLES       5U  // Gurultu onleme icin hareketli ortalama pencere boyutu
-#define FAST_ESTOP_HITS      2U  // Ardisik 2 ham tehlike olcumunde ortalamayi beklemeden E-stop
-#define ECHO_TIMEOUT_LIMIT   5U  // Arka arkaya 5 tetikte echo gelmezse sensor arizasi -> E-stop
-#define MEASURE_PERIOD_MS    40U // 40 ms'de bir olcum ve Kit 2'ye UART gonderimi (25 Hz)
-#define UART_HEADER_BYTE     0xAAU
+#define DANGER_DIST_CM      20
+#define FILTER_SAMPLES      5
+#define FAST_ESTOP_HITS     2
+#define ECHO_TIMEOUT_LIMIT  5
+#define MEASURE_PERIOD_MS   40
+#define UART_HEADER_BYTE    0xAA
 
-/* Kesme (ISR) ile main arasinda paylasilan degiskenler (ders slaytlarina uygun volatile) */
-static volatile uint32_t ic_val1         = 0U;
-static volatile uint32_t ic_val2         = 0U;
-static volatile uint8_t  is_first_edge   = 1U;
-static volatile uint16_t raw_echo_us     = 0U;
-static volatile uint8_t  echo_ready_flag = 0U;
+/* TIM4 input capture ISR degiskenleri */
+static volatile uint32_t ic_val1 = 0;
+static volatile uint32_t ic_val2 = 0;
+static volatile uint8_t is_first_edge = 1;
+static volatile uint16_t raw_echo_us = 0;
+static volatile uint8_t echo_ready_flag = 0;
 
-/* Live Expressions'tan canli izleyebilecegin global durum degiskenleri */
-volatile uint8_t g_distance_cm    = 255U; // Filtrelenmis guncel mesafe (cm)
-volatile uint8_t g_emergency_stop = 0U;   // 0: Normal, 1: Acil Fren
-volatile uint8_t g_sensor_fault   = 0U;   // 0: Normal, 1: Echo yok (sensor kopuk/arizali)
-volatile uint8_t g_uart_tx_buf[4] = {0};  // Kit 2'ye giden son 4 byte paket
+volatile uint8_t g_distance_cm = 255;
+volatile uint8_t g_emergency_stop = 0;
+volatile uint8_t g_sensor_fault = 0;
+volatile uint8_t g_uart_tx_buf[4] = {0};
 
 #if (HOME_TEST_MODE && SIMULATE_SENSOR)
-/* Sensor takili degilken Live Expressions'tan bu sayiyi degistirip Buzzer/UART test edebilirsin */
-volatile uint8_t test_distance_cm = 50U;
+volatile uint8_t test_distance_cm = 50;
 #endif
 
-/* TIM4 sayacini (1 MHz = 1 us) kullanarak kilitlenmeden 10 us TRIG darbesi uretir */
+/* 10 us HC-SR04 trigger darbesi (TIM4 = 1 MHz) */
 static void HCSR04_Trigger(void)
 {
   uint32_t primask = __get_PRIMASK();
   __disable_irq();
-  is_first_edge   = 1U;
-  echo_ready_flag = 0U;
+  is_first_edge = 1;
+  echo_ready_flag = 0;
   __set_PRIMASK(primask);
 
-  /* BSRR ile hizli pin surme: TRIG = HIGH */
   TRIG_GPIO_Port->BSRR = (uint32_t)TRIG_Pin;
 
   uint16_t start_us = (uint16_t)__HAL_TIM_GET_COUNTER(&htim4);
-  while ((uint16_t)(__HAL_TIM_GET_COUNTER(&htim4) - start_us) < 10U) {
-    /* 10 mikrosaniye bekle */
+  while ((uint16_t)(__HAL_TIM_GET_COUNTER(&htim4) - start_us) < 10) {
   }
 
-  /* BSRR ust 16 bit ile TRIG = LOW */
-  TRIG_GPIO_Port->BSRR = ((uint32_t)TRIG_Pin << 16U);
+  TRIG_GPIO_Port->BSRR = ((uint32_t)TRIG_Pin << 16);
 }
 
-/* 5 olcumluk hareketli ortalama filtresi (sensordeki ani sicramalari temizler) */
+/* 5 orneklik hareketli ortalama */
 static uint8_t Distance_FilterAvg(uint8_t new_sample)
 {
-  static uint8_t  buf[FILTER_SAMPLES] = {100U, 100U, 100U, 100U, 100U};
-  static uint8_t  idx = 0U;
-  static uint16_t sum = 500U;
+  static uint8_t buf[FILTER_SAMPLES] = {100, 100, 100, 100, 100};
+  static uint8_t idx = 0;
+  static uint16_t sum = 500;
 
   sum -= buf[idx];
   buf[idx] = new_sample;
@@ -120,40 +113,38 @@ static uint8_t Distance_FilterAvg(uint8_t new_sample)
 
   idx++;
   if (idx >= FILTER_SAMPLES) {
-    idx = 0U;
+    idx = 0;
   }
 
   return (uint8_t)(sum / FILTER_SAMPLES);
 }
 
-/* Buzzer (BC547) ve yesil LED (PA5) kontrolu */
 static void Safety_SetOutputs(uint8_t emergency_active)
 {
-  if (emergency_active != 0U) {
-    BUZZER_GPIO_Port->BSRR = (uint32_t)BUZZER_Pin; // BC547 iletime gecer -> 5V Buzzer oter
-    LD2_GPIO_Port->BSRR    = (uint32_t)LD2_Pin;    // Yesil LED yanar
+  if (emergency_active) {
+    BUZZER_GPIO_Port->BSRR = (uint32_t)BUZZER_Pin;
+    LD2_GPIO_Port->BSRR = (uint32_t)LD2_Pin;
   } else {
-    BUZZER_GPIO_Port->BSRR = ((uint32_t)BUZZER_Pin << 16U); // Buzzer susar
-    LD2_GPIO_Port->BSRR    = ((uint32_t)LD2_Pin << 16U);    // LED soner
+    BUZZER_GPIO_Port->BSRR = ((uint32_t)BUZZER_Pin << 16);
+    LD2_GPIO_Port->BSRR = ((uint32_t)LD2_Pin << 16);
   }
 }
 
-/* Kit 2'ye USART1 uzerinden 4 byte paket gonderir */
+/* Kit 2 paketi: [0xAA, estop, dist_cm, checksum] */
 static void UART_SendToKit2(uint8_t estop, uint8_t dist_cm)
 {
   uint8_t frame[4];
   frame[0] = UART_HEADER_BYTE;
   frame[1] = estop;
   frame[2] = dist_cm;
-  frame[3] = (uint8_t)(estop ^ dist_cm); // XOR Checksum
+  frame[3] = (uint8_t)(estop ^ dist_cm);
 
-  /* Live Expressions izlemesi icin global tampona kopyala */
   g_uart_tx_buf[0] = frame[0];
   g_uart_tx_buf[1] = frame[1];
   g_uart_tx_buf[2] = frame[2];
   g_uart_tx_buf[3] = frame[3];
 
-  HAL_UART_Transmit(&huart1, frame, 4U, 10U);
+  HAL_UART_Transmit(&huart1, frame, 4, 10);
 }
 /* USER CODE END 0 */
 
@@ -190,19 +181,17 @@ int main(void)
   MX_USART1_UART_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-    /* Baslangic guvenligi: TRIG ve Buzzer kesinlikle LOW */
-    TRIG_GPIO_Port->BSRR = ((uint32_t)TRIG_Pin << 16U);
-    Safety_SetOutputs(0U);
+  TRIG_GPIO_Port->BSRR = ((uint32_t)TRIG_Pin << 16);
+  Safety_SetOutputs(0);
 
-    /* TIM4 Input Capture kesmesini baslat (HC-SR04 ECHO pini) */
-    HAL_TIM_IC_Start_IT(&htim4, TIM_CHANNEL_1);
+  HAL_TIM_IC_Start_IT(&htim4, TIM_CHANNEL_1);
 
-    uint32_t last_measure_tick = HAL_GetTick();
-    uint8_t  missed_echo_cnt   = 0U;
-    uint8_t  danger_hit_cnt    = 0U;
-    uint8_t  echo_seen_cycle   = 0U;
-    uint8_t  trigger_started   = 0U;
-    /* USER CODE END 2 */
+  uint32_t last_measure_tick = HAL_GetTick();
+  uint8_t missed_echo_cnt = 0;
+  uint8_t danger_hit_cnt = 0;
+  uint8_t echo_seen_cycle = 0;
+  uint8_t trigger_started = 0;
+  /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
@@ -211,93 +200,83 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-	  uint32_t now = HAL_GetTick();
+    uint32_t now = HAL_GetTick();
 
-	      /* 1) Yeni ECHO olcumu ISR tarafindan yakalandiysa mesafeyi hesapla ve filtrele */
-	      if (echo_ready_flag != 0U) {
-	        uint32_t primask = __get_PRIMASK();
-	        __disable_irq();
-	        uint16_t pulse_us = raw_echo_us;
-	        echo_ready_flag   = 0U;
-	        __set_PRIMASK(primask);
+    if (echo_ready_flag) {
+      uint32_t primask = __get_PRIMASK();
+      __disable_irq();
+      uint16_t pulse_us = raw_echo_us;
+      echo_ready_flag = 0;
+      __set_PRIMASK(primask);
 
-	        /* Ses hizi: mesafe (cm) = sure (us) / 58 */
-	        uint16_t dist = pulse_us / 58U;
-	        if (dist > 255U) {
-	          dist = 255U;
-	        }
+      /* mesafe (cm) = sure (us) / 58 */
+      uint16_t dist = pulse_us / 58;
+      if (dist > 255) {
+        dist = 255;
+      }
 
-	        echo_seen_cycle = 1U;
-	        missed_echo_cnt = 0U;
-	        g_sensor_fault  = 0U;
+      echo_seen_cycle = 1;
+      missed_echo_cnt = 0;
+      g_sensor_fault = 0;
 
-	        /* Ardisik 2 ham olcum <= DANGER_DIST_CM ise (<1 cm / dist==0 dahil) ortalamayi beklemeden acil fren */
-	        if (dist <= DANGER_DIST_CM) {
-	          if (danger_hit_cnt < FAST_ESTOP_HITS) {
-	            danger_hit_cnt++;
-	          }
-	        } else {
-	          danger_hit_cnt = 0U;
-	        }
+      if (dist <= DANGER_DIST_CM) {
+        if (danger_hit_cnt < FAST_ESTOP_HITS) {
+          danger_hit_cnt++;
+        }
+      } else {
+        danger_hit_cnt = 0;
+      }
 
-	        uint8_t avg_dist = Distance_FilterAvg((uint8_t)dist);
-	        g_distance_cm = (danger_hit_cnt >= FAST_ESTOP_HITS) ? (uint8_t)dist : avg_dist;
-	      }
+      uint8_t avg_dist = Distance_FilterAvg((uint8_t)dist);
+      g_distance_cm = (danger_hit_cnt >= FAST_ESTOP_HITS) ? (uint8_t)dist : avg_dist;
+    }
 
-	      /* 2) Her 40 ms'de bir guvenlik karari ver, Kit 2'ye UART bas ve yeni olcumu tetikle */
-	      if ((now - last_measure_tick) >= MEASURE_PERIOD_MS) {
-	        last_measure_tick = now;
+    if ((now - last_measure_tick) >= MEASURE_PERIOD_MS) {
+      last_measure_tick = now;
 
-	  #if (HOME_TEST_MODE && SIMULATE_SENSOR)
-	        /* Sensor olmadan evde yazilim testi */
-	        g_distance_cm  = test_distance_cm;
-	        g_sensor_fault = 0U;
-	        danger_hit_cnt = 0U;
-	  #else
-	        /* Onceki tetikten beri echo gelmediyse timeout sayacini artir */
-	        if (trigger_started != 0U) {
-	          if (echo_seen_cycle == 0U) {
-	            if (missed_echo_cnt < ECHO_TIMEOUT_LIMIT) {
-	              missed_echo_cnt++;
-	            }
-	            if (missed_echo_cnt >= ECHO_TIMEOUT_LIMIT) {
-	              g_sensor_fault = 1U;
-	              g_distance_cm  = 0U;
-	              danger_hit_cnt = 0U;
-	            }
-	          }
-	        }
-	        echo_seen_cycle = 0U;
-	        trigger_started = 1U;
+#if (HOME_TEST_MODE && SIMULATE_SENSOR)
+      g_distance_cm = test_distance_cm;
+      g_sensor_fault = 0;
+      danger_hit_cnt = 0;
+#else
+      if (trigger_started) {
+        if (!echo_seen_cycle) {
+          if (missed_echo_cnt < ECHO_TIMEOUT_LIMIT) {
+            missed_echo_cnt++;
+          }
+          if (missed_echo_cnt >= ECHO_TIMEOUT_LIMIT) {
+            g_sensor_fault = 1;
+            g_distance_cm = 0;
+            danger_hit_cnt = 0;
+          }
+        }
+      }
+      echo_seen_cycle = 0;
+      trigger_started = 1;
 
-	        /* Gercek HC-SR04 sensorunu tetikle */
-	        HCSR04_Trigger();
-	  #endif
+      HCSR04_Trigger();
+#endif
 
-	        /* Sensor arizasi, ardisik 2 ham tehlike veya filtrelenmis <= 20 cm (0 cm dahil) -> Acil Fren */
-	        if ((g_sensor_fault != 0U) ||
-	            (danger_hit_cnt >= FAST_ESTOP_HITS) ||
-	            (g_distance_cm <= DANGER_DIST_CM)) {
-	          g_emergency_stop = 1U;
-	        } else {
-	          g_emergency_stop = 0U;
-	        }
+      if (g_sensor_fault || (danger_hit_cnt >= FAST_ESTOP_HITS) || (g_distance_cm <= DANGER_DIST_CM)) {
+        g_emergency_stop = 1;
+      } else {
+        g_emergency_stop = 0;
+      }
 
-	        Safety_SetOutputs(g_emergency_stop);
-	        UART_SendToKit2(g_emergency_stop, g_distance_cm);
+      Safety_SetOutputs(g_emergency_stop);
+      UART_SendToKit2(g_emergency_stop, g_distance_cm);
 
-	  #if HOME_TEST_MODE
-	        /* Evde testte PC seri terminaline (USART2 - 115200 bps) okunabilir log bas */
-	        char dbg_msg[64];
-	        int len = snprintf(dbg_msg, sizeof(dbg_msg),
-	                           "Mesafe: %3u cm | Acil Fren: %u | Paket: %02X %02X %02X %02X\r\n",
-	                           g_distance_cm, g_emergency_stop,
-	                           g_uart_tx_buf[0], g_uart_tx_buf[1], g_uart_tx_buf[2], g_uart_tx_buf[3]);
-	        if (len > 0) {
-	          HAL_UART_Transmit(&huart2, (uint8_t *)dbg_msg, (uint16_t)len, 10U);
-	        }
-	  #endif
-	      }
+#if HOME_TEST_MODE
+      char dbg_msg[64];
+      int len = snprintf(dbg_msg, sizeof(dbg_msg),
+                         "Mesafe: %3u cm | Acil Fren: %u | Paket: %02X %02X %02X %02X\r\n",
+                         g_distance_cm, g_emergency_stop,
+                         g_uart_tx_buf[0], g_uart_tx_buf[1], g_uart_tx_buf[2], g_uart_tx_buf[3]);
+      if (len > 0) {
+        HAL_UART_Transmit(&huart2, (uint8_t *)dbg_msg, (uint16_t)len, 10);
+      }
+#endif
+    }
   }
   /* USER CODE END 3 */
 }
@@ -349,20 +328,17 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
-/* HC-SR04 ECHO pininde yukselen ve dusen kenar yakalandiginda otomatik calisir */
 void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
 {
   if ((htim->Instance == TIM4) && (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_1)) {
-    if (is_first_edge != 0U) {
-      /* Yukselen kenar (ECHO basladi): ilk zaman damgasini kaydet */
-      ic_val1       = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_1);
-      is_first_edge = 0U;
+    if (is_first_edge) {
+      ic_val1 = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_1);
+      is_first_edge = 0;
     } else {
-      /* Dusen kenar (ECHO bitti): 16-bit tasma (overflow) dahil farki hesapla */
-      ic_val2         = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_1);
-      raw_echo_us     = (uint16_t)(ic_val2 - ic_val1);
-      is_first_edge   = 1U;
-      echo_ready_flag = 1U;
+      ic_val2 = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_1);
+      raw_echo_us = (uint16_t)(ic_val2 - ic_val1);
+      is_first_edge = 1;
+      echo_ready_flag = 1;
     }
   }
 }
