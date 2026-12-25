@@ -7,9 +7,10 @@
 
 #include <stdint.h>
 
-#define DASH_FAULT_STEERING     (1U << 0)  /* Bit 0: Direksiyon */
-#define DASH_FAULT_THROTTLE     (1U << 1)  /* Bit 1: Gaz/Hiz    */
-#define DASH_FAULT_SERVO        (1U << 3)  /* Bit 3: Servo      */
+#define DASH_FAULT_STEERING     (1U << 0)  /* Bit 0 (0x01): Direksiyon / Kit 1 */
+#define DASH_FAULT_THROTTLE     (1U << 1)  /* Bit 1 (0x02): Gaz / Hiz          */
+#define DASH_FAULT_DISTANCE     (1U << 2)  /* Bit 2 (0x04): Mesafe / Kit 3     */
+#define DASH_FAULT_SERVO        (1U << 3)  /* Bit 3 (0x08): Servo / Aktuator   */
 
 void dashboard_Init(void);
 void dashboard_SetSpeed(uint16_t speed);

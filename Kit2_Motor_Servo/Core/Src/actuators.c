@@ -45,37 +45,35 @@ uint8_t Actuators_IsServoHealthy(void)
 
 /* Slew-rate + lineer hiz-duyarli direksiyon hassasiyeti (tam sayi, float yok):
  * 0..15 m/dk  -> %100 (+/-35 deg -> +/-389 us)
- * 15..90 m/dk -> lineer %100 -> %29 (+/-389 us -> +/-111 us)
- * 90+ m/dk    -> %29 (+/-10 deg -> +/-111 us) */
-uint8_t Smooth_Servo(uint8_t target_cmd, uint8_t speed_m_per_min) {
+ * 15..90 m/dk -> lineer %100 -> %29
+ * 90+ m/dk    -> %29 (~+/-10 deg -> +/-113 us) */
+uint8_t Smooth_Servo(uint8_t target_cmd, uint8_t speed_mpm) {
   // Mekanik koruma: 180 ustu deger gelirse sinirda kilitle
   if (target_cmd > 180U) {
     target_cmd = 180U;
   }
 
-  // Hiza gore izin verilen yari aci araligi (us) - yalnizca tam sayi hesabi
-  uint32_t half_span_us;
-  if (speed_m_per_min <= SERVO_SENS_LOW_SPEED_MPM) {
-    half_span_us = Servo_Wheel_HalfSpan_Max_us;
-  } else if (speed_m_per_min >= SERVO_SENS_HIGH_SPEED_MPM) {
-    half_span_us = Servo_Wheel_HalfSpan_Min_us;
+  // Hiza gore lineer hassasiyet (%100 -> %29) - yalnizca tam sayi hesabi
+  uint32_t sens_pct;
+  if (speed_mpm <= STEER_START_MPM) {
+    sens_pct = 100U;
+  } else if (speed_mpm >= STEER_FULL_MPM) {
+    sens_pct = STEER_SENS_MIN_PCT;
   } else {
-    uint32_t speed_delta = (uint32_t)(speed_m_per_min - SERVO_SENS_LOW_SPEED_MPM);
-    uint32_t speed_range = (uint32_t)(SERVO_SENS_HIGH_SPEED_MPM - SERVO_SENS_LOW_SPEED_MPM);
-    uint32_t span_drop   = (uint32_t)(Servo_Wheel_HalfSpan_Max_us - Servo_Wheel_HalfSpan_Min_us);
-    half_span_us = Servo_Wheel_HalfSpan_Max_us
-                 - ((speed_delta * span_drop + (speed_range / 2U)) / speed_range);
+    uint32_t speed_delta = (uint32_t)(speed_mpm - STEER_START_MPM);
+    uint32_t speed_range = (uint32_t)(STEER_FULL_MPM - STEER_START_MPM);
+    uint32_t pct_drop    = 100U - STEER_SENS_MIN_PCT;
+    sens_pct = 100U - ((speed_delta * pct_drop + (speed_range / 2U)) / speed_range);
   }
 
-  // target_cmd (0..90..180) -> merkez (1500 us) etrafinda simetrik hedef PWM (us)
-  int32_t cmd_offset = (int32_t)target_cmd - 90;
-  int32_t us_offset;
-  if (cmd_offset >= 0) {
-    us_offset = (int32_t)(((uint32_t)cmd_offset * half_span_us + 45U) / 90U);
-  } else {
-    us_offset = -(int32_t)(((uint32_t)(-cmd_offset) * half_span_us + 45U) / 90U);
-  }
-  uint32_t target_angle_us = (uint32_t)((int32_t)Servo_Center_us + us_offset);
+  // target_cmd (0..90..180) -> merkez (1500 us) etrafinda simetrik sapma (delta_us)
+  int32_t  cmd_offset    = (int32_t)target_cmd - 90;
+  uint32_t abs_cmd       = (cmd_offset >= 0) ? (uint32_t)cmd_offset : (uint32_t)(-cmd_offset);
+  uint32_t max_half_span = (uint32_t)(Servo_Wheel_Max_us - Servo_Center_us);
+  uint32_t abs_delta_us  = (abs_cmd * max_half_span * sens_pct + 4500U) / 9000U;
+  int32_t  delta_us      = (cmd_offset >= 0) ? (int32_t)abs_delta_us : -(int32_t)abs_delta_us;
+
+  uint32_t target_angle_us = (uint32_t)((int32_t)Servo_Center_us + delta_us);
   g_servo_target_us = (uint16_t)target_angle_us;
 
   uint16_t current_servo_us = g_servo_current_us;

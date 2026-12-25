@@ -13,14 +13,13 @@
 #define Servo_Wheel_Min_us          1111U // Tam sol siniri (-35 derece -> 55 deg)
 #define Servo_Wheel_Max_us          1889U // Tam sag siniri (+35 derece -> 125 deg)
 
-/* Hiz-duyarli direksiyon hassasiyeti (m/dk, float yok):
+/* Hiz-duyarli lineer direksiyon hassasiyeti (m/dk, float yok):
  * 0..15 m/dk  -> %100 (+/-35 deg -> +/-389 us)
- * 15..90 m/dk -> lineer %100 -> %29 (+/-389 us -> +/-111 us)
- * 90+ m/dk    -> %29 (+/-10 deg -> +/-111 us) */
-#define SERVO_SENS_LOW_SPEED_MPM    15U
-#define SERVO_SENS_HIGH_SPEED_MPM   90U
-#define Servo_Wheel_HalfSpan_Max_us 389U  // %100 -> +/-35 derece
-#define Servo_Wheel_HalfSpan_Min_us 111U  // %29  -> +/-10 derece
+ * 15..90 m/dk -> lineer %100 -> %29
+ * 90+ m/dk    -> %29 (~+/-10 deg -> +/-113 us) */
+#define STEER_START_MPM     15U   // 0..15 m/dk: %100 hassasiyet
+#define STEER_FULL_MPM      90U   // 90+ m/dk: sabit alt sinir
+#define STEER_SENS_MIN_PCT  29U   // +/-10 deg / +/-35 deg ~= %29
 
 #define Servo_Step_us       10U   // Slew-rate adim miktari (us)
 #define Servo_Period_ms     5U    // Slew-rate periyodu (ms)
@@ -45,7 +44,7 @@ typedef enum {
 /* diger dosyalardan (main.c ve uart_comm.c) cagrilacak fonksiyon bildirimleri (prototipler) */
 void    Actuators_Init(void);
 uint8_t Actuators_IsServoHealthy(void);
-uint8_t Smooth_Servo(uint8_t target_cmd, uint8_t speed_m_per_min);
+uint8_t Smooth_Servo(uint8_t target_cmd, uint8_t speed_mpm);
 void    Motor_Set(MotorState_t dir, uint8_t speed_pct);
 
 #endif /* INC_ACTUATORS_H_ */

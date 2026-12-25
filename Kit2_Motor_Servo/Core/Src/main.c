@@ -39,7 +39,7 @@
 #define SPEED_CALC_PERIOD_MS      500U   /* 500 ms'de bir RPM ve m/dk hesabi */
 #define SPEED_DEBOUNCE_MS         4U     /* Elektriksel gurultu filtresi */
 #define WHEEL_CIRCUM_MM_X10       2042U  /* pi * 65 mm * 10 = 204.2 mm (tam sayi m/dk hesabi) */
-#define ESTOP_MIN_SPEED_MPM       20U    /* Acil fren yalnizca speed >= 20 m/dk iken aktif */
+#define AEB_MIN_SPEED_MPM         20U    /* Acil fren yalnizca speed >= 20 m/dk iken aktif */
 #define SPEED_SENSOR_STALL_TICKS  3U     /* 3 x 500 ms = 1.5 sn motor aktifken 0 darbe -> hiz arizasi */
 
 /* USER CODE END PD */
@@ -143,7 +143,7 @@ int main(void)
       UartComm_BridgeKit3_Process(fault_flags);
 
       // Acil fren yalnizca hiz >= 20 m/dk iken 5 ms beklemeden aninda devreye girer
-      if ((myCar.emergency_stop != 0U) && (g_measured_m_per_min >= ESTOP_MIN_SPEED_MPM)) {
+      if ((myCar.emergency_stop != 0U) && (g_measured_m_per_min >= AEB_MIN_SPEED_MPM)) {
         Motor_Set(Motor_brake, 0U);
         applied_speed = 0U;
         sys_status    = SBW_SYS_ESTOP;
@@ -170,7 +170,7 @@ int main(void)
         current_angle = Smooth_Servo(local_car.steering_angle, speed_mpm);
 
         // Acil fren yalnizca speed >= 20 m/dk iken aktif, 200 ms paket gelmediyse Fail-Safe'e gec, degilse sur
-        if ((local_car.emergency_stop != 0U) && (speed_mpm >= ESTOP_MIN_SPEED_MPM)) {
+        if ((local_car.emergency_stop != 0U) && (speed_mpm >= AEB_MIN_SPEED_MPM)) {
           Motor_Set(Motor_brake, 0U);
           applied_speed = 0U;
           sys_status    = SBW_SYS_ESTOP;
@@ -201,7 +201,7 @@ int main(void)
           new_faults |= KIT2_FAULT_BIT_SERVO;
         }
         if (kit3_timeout) {
-          new_faults |= SBW_FAULT_BUS_WARN;
+          new_faults |= KIT2_FAULT_BIT_DISTANCE;
         }
         fault_flags   = (uint8_t)(new_faults | g_test_fault_mask);
         g_fault_flags = fault_flags;

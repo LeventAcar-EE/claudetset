@@ -36,9 +36,10 @@ extern "C" {
 #endif
 
 /* Kit 4 LCD ariza bitmaski (0x10 safety.fault_flags) */
-#define KIT2_FAULT_BIT_STEERING (1U << 0)  /* Bit 0: Direksiyon */
-#define KIT2_FAULT_BIT_THROTTLE (1U << 1)  /* Bit 1: Gaz/Hiz    */
-#define KIT2_FAULT_BIT_SERVO    (1U << 3)  /* Bit 3: Servo      */
+#define KIT2_FAULT_BIT_STEERING (1U << 0)  /* Bit 0 (0x01): Direksiyon / Kit 1 */
+#define KIT2_FAULT_BIT_THROTTLE (1U << 1)  /* Bit 1 (0x02): Gaz / Hiz          */
+#define KIT2_FAULT_BIT_DISTANCE (1U << 2)  /* Bit 2 (0x04): Mesafe / Kit 3     */
+#define KIT2_FAULT_BIT_SERVO    (1U << 3)  /* Bit 3 (0x08): Servo / Aktuator   */
 
 typedef struct
 {
