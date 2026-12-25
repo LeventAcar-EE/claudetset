@@ -35,6 +35,11 @@ extern "C" {
 #define UART_HEADER_BYTE        0xAAU
 #endif
 
+/* Kit 4 LCD ariza bitmaski (0x10 safety.fault_flags) */
+#define KIT2_FAULT_BIT_STEERING (1U << 0)  /* Bit 0: Direksiyon */
+#define KIT2_FAULT_BIT_THROTTLE (1U << 1)  /* Bit 1: Gaz/Hiz    */
+#define KIT2_FAULT_BIT_SERVO    (1U << 3)  /* Bit 3: Servo      */
+
 typedef struct
 {
     uint8_t  steering_angle;
@@ -42,6 +47,9 @@ typedef struct
     uint8_t  direction;
     uint8_t  emergency_stop;
     uint8_t  distance_cm;
+    uint8_t  kit1_flags;
+    uint8_t  kit1_rx_valid;
+    uint8_t  kit3_rx_valid;
     uint32_t last_rx_kit1_tick;
     uint32_t last_rx_kit3_tick;
 } DrivingState_t;
@@ -58,11 +66,12 @@ extern volatile uint8_t test_dist;
 
 void    UartComm_Init(void);
 void    UartComm_GetState(DrivingState_t *out_state);
-void    UartComm_BridgeKit3_Process(void);
+void    UartComm_BridgeKit3_Process(uint8_t fault_flags);
 void    UartComm_SendTelemetry(uint8_t applied_speed_pct,
-                               uint8_t measured_kmh,
+                               uint8_t measured_m_per_min,
                                uint8_t servo_angle,
-                               uint8_t sys_status);
+                               uint8_t sys_status,
+                               uint8_t fault_flags);
 void    UartComm_SendTestPacket(void);
 uint8_t UartComm_GetAiFeedback(SbwAiFeedbackMsg_t *out_ai, uint32_t *out_tick);
 

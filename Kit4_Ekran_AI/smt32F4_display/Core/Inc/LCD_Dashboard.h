@@ -7,10 +7,15 @@
 
 #include <stdint.h>
 
+#define DASH_FAULT_STEERING     (1U << 0)  /* Bit 0: Direksiyon */
+#define DASH_FAULT_THROTTLE     (1U << 1)  /* Bit 1: Gaz/Hiz    */
+#define DASH_FAULT_SERVO        (1U << 3)  /* Bit 3: Servo      */
+
 void dashboard_Init(void);
 void dashboard_SetSpeed(uint16_t speed);
 void dashboard_SetSteeringAngle(int16_t angle);
 void dashboard_SetWheelAngles(int16_t left_angle, int16_t right_angle);
+void dashboard_SetFaultFlags(uint8_t fault_flags);
 void dashboard_SetCanDebug(uint32_t rx_count, uint8_t bus_off, uint8_t err_warn, uint8_t rec);
 void dashboard_UpdateDisplay(void);
 

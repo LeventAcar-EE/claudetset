@@ -19,7 +19,7 @@ typedef struct
 } UartTxItem_t;
 
 /* Aracin anlik durumu */
-volatile DrivingState_t myCar = {90U, 0U, Motor_stop, 0U, 255U, 0U, 0U};
+volatile DrivingState_t myCar = {90U, 0U, Motor_stop, 0U, 255U, 0U, 0U, 0U, 0U, 0U};
 
 /* Kit 1 (USART3) uart_protocol.h alici degiskenleri */
 static uint8_t          s_kit1_rx_byte      = 0U;
@@ -121,10 +121,10 @@ void UartComm_Init(void)
     s_kit3_rx_idx = 0U;
     SbwUart_ParserInit(&s_kit4_parser);
 
-    /* Acil fren UART4'ten geldigi icin en yuksek alt-oncelik */
-    HAL_NVIC_SetPriority(UART4_IRQn, 0, 0);
-    HAL_NVIC_SetPriority(USART3_IRQn, 0, 1);
-    HAL_NVIC_SetPriority(UART5_IRQn, 0, 2);
+    /* NVIC_PRIORITYGROUP_4: Acil fren UART4'ten geldigi icin en yuksek preemption onceligi */
+    HAL_NVIC_SetPriority(UART4_IRQn, 1, 0);
+    HAL_NVIC_SetPriority(USART3_IRQn, 2, 0);
+    HAL_NVIC_SetPriority(UART5_IRQn, 3, 0);
 
     HAL_UART_Receive_IT(&huart3, &s_kit1_rx_byte, 1U);
     HAL_UART_Receive_IT(&huart4, &s_kit3_rx_byte, 1U);
@@ -149,10 +149,13 @@ void UartComm_SendTestPacket(void)
     myCar.steering_angle    = test_angle;
     myCar.gas               = test_gas;
     myCar.direction         = test_dir;
+    myCar.kit1_flags        = 0U;
+    myCar.kit1_rx_valid     = 1U;
     myCar.last_rx_kit1_tick = now;
 
     myCar.emergency_stop    = test_estop;
     myCar.distance_cm       = test_dist;
+    myCar.kit3_rx_valid     = 1U;
     myCar.last_rx_kit3_tick = now;
     kit3_bridge_pending     = 1U;
 
@@ -165,8 +168,8 @@ void UartComm_SendTestPacket(void)
 #endif
 }
 
-/* Kit 3'ten gelen acil fren ve mesafeyi UART5 uzerinden 0x10 paketiyle Kit 4'e iletir */
-void UartComm_BridgeKit3_Process(void)
+/* Kit 3'ten gelen acil fren ve mesafeyi + guncel fault_flags'i UART5 (0x10) ile Kit 4'e iletir */
+void UartComm_BridgeKit3_Process(uint8_t fault_flags)
 {
     if (kit3_bridge_pending == 0U) {
         return;
@@ -183,7 +186,7 @@ void UartComm_BridgeKit3_Process(void)
     uint8_t payload[SBW_STD_PAYLOAD_LEN];
 
     safety.emergency_stop   = estop;
-    safety.fault_flags      = (estop != 0U) ? SBW_FAULT_ACTUATOR : 0U;
+    safety.fault_flags      = fault_flags;
     safety.obstacle_dist_cm = dist;
     safety.source_node      = SBW_NODE_KIT3_SENSOR;
     safety.alive_counter    = s_cnt_safety++;
@@ -192,11 +195,12 @@ void UartComm_BridgeKit3_Process(void)
     Uart5_QueueFrame(UART_MSG_SAFETY, payload, SBW_STD_PAYLOAD_LEN);
 }
 
-/* Kit 4'e 0x20 (direksiyon komutu), 0x21 (motor/servo fb) ve 100 ms'de bir 0x30 (telemetri) yollar */
+/* Kit 4'e 0x20 (direksiyon), 0x21 (motor/servo fb) ve 100 ms'de bir 0x30 (m/dk telemetri) + 0x10 (fault_flags) yollar */
 void UartComm_SendTelemetry(uint8_t applied_speed_pct,
-                            uint8_t measured_kmh,
+                            uint8_t measured_m_per_min,
                             uint8_t servo_angle,
-                            uint8_t sys_status)
+                            uint8_t sys_status,
+                            uint8_t fault_flags)
 {
     uint8_t payload[SBW_STD_PAYLOAD_LEN];
 
@@ -225,23 +229,34 @@ void UartComm_SendTelemetry(uint8_t applied_speed_pct,
     SbwProto_PackDriveFb(&fb, payload);
     Uart5_QueueFrame(UART_MSG_DRIVE_FB, payload, SBW_STD_PAYLOAD_LEN);
 
-    /* 3) 0x30: Her 2. cagrida (100 ms) ek telemetri */
+    /* 3) 0x30 + 0x10: Her 2. cagrida (100 ms) hiz (m/dk) ve ariza bitmaski */
     s_tlm_div++;
     if (s_tlm_div >= 2U) {
         s_tlm_div = 0U;
 
         SbwTelemetryMsg_t tlm = {0};
-        tlm.speed_kmh        = measured_kmh;
+        tlm.speed_kmh        = measured_m_per_min; /* m/dk (uint8_t) */
         tlm.obstacle_dist_cm = dist_cm;
         tlm.motor_direction  = motor_dir;
         tlm.status_flags     = 0U;
-        if (estop != 0U)                 { tlm.status_flags |= SBW_TLM_FLAG_ESTOP; }
+        if (sys_status == SBW_SYS_ESTOP)    { tlm.status_flags |= SBW_TLM_FLAG_ESTOP; }
         if (sys_status == SBW_SYS_FAILSAFE) { tlm.status_flags |= SBW_TLM_FLAG_FAILSAFE; }
-        if (ai_active != 0U)             { tlm.status_flags |= SBW_TLM_FLAG_AI_ACTIVE; }
+        if (ai_active != 0U)                { tlm.status_flags |= SBW_TLM_FLAG_AI_ACTIVE; }
         tlm.alive_counter    = s_cnt_tlm++;
 
         SbwProto_PackTelemetry(&tlm, payload);
         Uart5_QueueFrame(UART_MSG_TELEMETRY, payload, SBW_STD_PAYLOAD_LEN);
+
+        /* Kit 3 bagli olmasa bile Kit 4 guncel fault_flags bitmaskini alsin */
+        SbwSafetyMsg_t safety = {0};
+        safety.emergency_stop   = (sys_status == SBW_SYS_ESTOP) ? 1U : estop;
+        safety.fault_flags      = fault_flags;
+        safety.obstacle_dist_cm = dist_cm;
+        safety.source_node      = SBW_NODE_KIT2_DRIVE;
+        safety.alive_counter    = s_cnt_safety++;
+
+        SbwProto_PackSafety(&safety, payload);
+        Uart5_QueueFrame(UART_MSG_SAFETY, payload, SBW_STD_PAYLOAD_LEN);
     }
 }
 
@@ -297,6 +312,8 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
                     if (gas_pct > 100U) { gas_pct = 100U; }
                     myCar.gas               = (uint8_t)gas_pct;
                     myCar.direction         = cmd.direction;
+                    myCar.kit1_flags        = cmd.flags;
+                    myCar.kit1_rx_valid     = 1U;
                     myCar.last_rx_kit1_tick = HAL_GetTick();
                     s_last_steer_cmd        = cmd;
                 }
@@ -330,6 +347,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
                 if ((csum == (uint8_t)(estop ^ dist)) && (estop <= 1U)) {
                     myCar.emergency_stop    = estop;
                     myCar.distance_cm       = dist;
+                    myCar.kit3_rx_valid     = 1U;
                     myCar.last_rx_kit3_tick = HAL_GetTick();
                     kit3_bridge_pending     = 1U;
                 }

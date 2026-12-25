@@ -112,7 +112,7 @@ int main(void)
   {
     UartComm_ProcessRx(&g_vehicle);
 
-    /* 1) Hiz: hesaplama/fallback yok, sadece UART 0x30'dan gelen deger */
+    /* 1) Hiz (m/dk): hesaplama/fallback yok, sadece UART 0x30'dan gelen deger */
     if (g_vehicle.has_telemetry) {
       dashboard_SetSpeed(g_vehicle.telemetry.speed_kmh);
     }
@@ -136,6 +136,15 @@ int main(void)
       int16_t wheel_l = (int16_t)g_vehicle.drive_fb.left_servo_deg - 90;
       int16_t wheel_r = (int16_t)g_vehicle.drive_fb.right_servo_deg - 90;
       dashboard_SetWheelAngles(wheel_l, wheel_r);
+    }
+
+    /* 4) Ariza bayraklari (0x10 safety -> Bit 0: Direksiyon, Bit 1: Gaz/Hiz, Bit 3: Servo) */
+    if (g_vehicle.has_safety) {
+      if ((HAL_GetTick() - g_vehicle.last_rx_safety_ms) >= 500U) {
+        dashboard_SetFaultFlags(DASH_FAULT_STEERING | DASH_FAULT_THROTTLE | DASH_FAULT_SERVO);
+      } else {
+        dashboard_SetFaultFlags(g_vehicle.safety.fault_flags);
+      }
     }
 
     dashboard_UpdateDisplay();

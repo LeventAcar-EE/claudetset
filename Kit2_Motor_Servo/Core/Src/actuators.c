@@ -6,12 +6,15 @@
 volatile uint16_t g_servo_target_us  = Servo_Center_us;
 volatile uint16_t g_servo_current_us = Servo_Center_us;
 
+static uint8_t s_servo_hw_ok = 0U;
+
 /* Sistem acildiginda PWM kanallarini baslatir ve tekerlekleri guvenli konuma alir */
 void Actuators_Init(void)
 {
   //PWM kanallarini baslat
-  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1); // PA6 Sol Servo
-  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2); // PA7 Sag Servo
+  HAL_StatusTypeDef s1 = HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1); // PA6 Sol Servo
+  HAL_StatusTypeDef s2 = HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2); // PA7 Sag Servo
+  s_servo_hw_ok = ((s1 == HAL_OK) && (s2 == HAL_OK)) ? 1U : 0U;
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1); // PA0 L298N ENA
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2); // PA1 L298N ENB
 
@@ -23,18 +26,56 @@ void Actuators_Init(void)
   Motor_Set(Motor_stop, 0U);
 }
 
-/* Slew-rate teknigi */
-/* 0..180 komutunu tekerlek PWM araligina (1111..1889 us -> +/-35 deg) yumusakca yaklastirir
- * ve 500..2500 us MG996R donanim referansina gore gercek aciyi (55..90..125 deg) dondurur */
-uint8_t Smooth_Servo(uint8_t target_cmd) {
+uint8_t Actuators_IsServoHealthy(void)
+{
+  if (s_servo_hw_ok == 0U) {
+    return 0U;
+  }
+  if ((TIM3->CR1 & TIM_CR1_CEN) == 0U) {
+    return 0U;
+  }
+  if ((TIM3->CCER & (TIM_CCER_CC1E | TIM_CCER_CC2E)) != (TIM_CCER_CC1E | TIM_CCER_CC2E)) {
+    return 0U;
+  }
+  if ((g_servo_current_us < Servo_HW_Min_us) || (g_servo_current_us > Servo_HW_Max_us)) {
+    return 0U;
+  }
+  return 1U;
+}
+
+/* Slew-rate + lineer hiz-duyarli direksiyon hassasiyeti (tam sayi, float yok):
+ * 0..15 m/dk  -> %100 (+/-35 deg -> +/-389 us)
+ * 15..90 m/dk -> lineer %100 -> %29 (+/-389 us -> +/-111 us)
+ * 90+ m/dk    -> %29 (+/-10 deg -> +/-111 us) */
+uint8_t Smooth_Servo(uint8_t target_cmd, uint8_t speed_m_per_min) {
   // Mekanik koruma: 180 ustu deger gelirse sinirda kilitle
   if (target_cmd > 180U) {
     target_cmd = 180U;
   }
 
-  // target_cmd (0..90..180) -> tekerlek PWM araligi (1111..1500..1889 us)
-  uint32_t wheel_span_us   = (uint32_t)(Servo_Wheel_Max_us - Servo_Wheel_Min_us);
-  uint32_t target_angle_us = Servo_Wheel_Min_us + (((uint32_t)target_cmd * wheel_span_us + 90U) / 180U);
+  // Hiza gore izin verilen yari aci araligi (us) - yalnizca tam sayi hesabi
+  uint32_t half_span_us;
+  if (speed_m_per_min <= SERVO_SENS_LOW_SPEED_MPM) {
+    half_span_us = Servo_Wheel_HalfSpan_Max_us;
+  } else if (speed_m_per_min >= SERVO_SENS_HIGH_SPEED_MPM) {
+    half_span_us = Servo_Wheel_HalfSpan_Min_us;
+  } else {
+    uint32_t speed_delta = (uint32_t)(speed_m_per_min - SERVO_SENS_LOW_SPEED_MPM);
+    uint32_t speed_range = (uint32_t)(SERVO_SENS_HIGH_SPEED_MPM - SERVO_SENS_LOW_SPEED_MPM);
+    uint32_t span_drop   = (uint32_t)(Servo_Wheel_HalfSpan_Max_us - Servo_Wheel_HalfSpan_Min_us);
+    half_span_us = Servo_Wheel_HalfSpan_Max_us
+                 - ((speed_delta * span_drop + (speed_range / 2U)) / speed_range);
+  }
+
+  // target_cmd (0..90..180) -> merkez (1500 us) etrafinda simetrik hedef PWM (us)
+  int32_t cmd_offset = (int32_t)target_cmd - 90;
+  int32_t us_offset;
+  if (cmd_offset >= 0) {
+    us_offset = (int32_t)(((uint32_t)cmd_offset * half_span_us + 45U) / 90U);
+  } else {
+    us_offset = -(int32_t)(((uint32_t)(-cmd_offset) * half_span_us + 45U) / 90U);
+  }
+  uint32_t target_angle_us = (uint32_t)((int32_t)Servo_Center_us + us_offset);
   g_servo_target_us = (uint16_t)target_angle_us;
 
   uint16_t current_servo_us = g_servo_current_us;

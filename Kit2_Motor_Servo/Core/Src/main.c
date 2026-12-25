@@ -35,10 +35,12 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define SPEED_DISK_SLOTS      20U     /* Enkoder diskindeki delik/yarık sayısı */
-#define SPEED_CALC_PERIOD_MS  500U    /* 500 ms'de bir RPM / km/h hesabı */
-#define SPEED_DEBOUNCE_MS     4U      /* Elektriksel gürültü filtresi */
-#define WHEEL_DIAMETER_M      0.065f  /* Tekerlek çapı (metre, örn. 6.5 cm TT tekerlek) */
+#define SPEED_DISK_SLOTS          20U    /* Enkoder diskindeki delik/yarik sayisi */
+#define SPEED_CALC_PERIOD_MS      500U   /* 500 ms'de bir RPM ve m/dk hesabi */
+#define SPEED_DEBOUNCE_MS         4U     /* Elektriksel gurultu filtresi */
+#define WHEEL_CIRCUM_MM_X10       2042U  /* pi * 65 mm * 10 = 204.2 mm (tam sayi m/dk hesabi) */
+#define ESTOP_MIN_SPEED_MPM       20U    /* Acil fren yalnizca speed >= 20 m/dk iken aktif */
+#define SPEED_SENSOR_STALL_TICKS  3U     /* 3 x 500 ms = 1.5 sn motor aktifken 0 darbe -> hiz arizasi */
 
 /* USER CODE END PD */
 
@@ -51,10 +53,12 @@
 
 /* USER CODE BEGIN PV */
 
-static volatile uint32_t g_speed_pulse_count = 0U;
-static volatile uint32_t g_last_pulse_tick   = 0U;
-static volatile uint32_t g_measured_rpm      = 0U;
-static volatile uint8_t  g_measured_kmh      = 0U;
+static volatile uint32_t g_speed_pulse_count  = 0U;
+static volatile uint32_t g_last_pulse_tick    = 0U;
+static volatile uint32_t g_measured_rpm       = 0U;
+static volatile uint8_t  g_measured_m_per_min = 0U;
+volatile uint8_t         g_fault_flags        = 0U;
+volatile uint8_t         g_test_fault_mask    = 0U; /* Live Expressions ile ariza bit testi (normalde 0) */
 
 /* USER CODE END PV */
 
@@ -113,10 +117,13 @@ int main(void)
   // 50 ms telemetri takibi icin ilk zaman damgasi
   uint32_t last_tx_tick    = HAL_GetTick();
 
-  // Kit 4'e (0x030) gonderilecek anlik durum degiskenleri
-  uint8_t  current_angle   = 90U;
-  uint8_t  applied_speed   = 0U;
-  uint8_t  sys_status      = 0U;
+  // Kit 4'e gonderilecek anlik durum degiskenleri
+  uint8_t  current_angle      = 90U;
+  uint8_t  applied_speed      = 0U;
+  uint8_t  sys_status         = SBW_SYS_FAILSAFE;
+  uint8_t  fault_flags        = 0U;
+  uint8_t  speed_sensor_fault = 0U;
+  uint8_t  speed_stall_cnt    = 0U;
 
   uint32_t last_speed_tick = HAL_GetTick();
 
@@ -133,16 +140,16 @@ int main(void)
       uint32_t now = HAL_GetTick();
 
       // Kit 3'ten UART4 ile yeni veri geldiyse vakit kaybetmeden UART5 (0x10 -> Kit 4) hattina bas
-      UartComm_BridgeKit3_Process();
+      UartComm_BridgeKit3_Process(fault_flags);
 
-      // Acil fren bayragi aktifse 5 ms beklemeden aninda frenle (Motor_Set sadece main icinde cagrilir, ISR yarisi yok)
-      if (myCar.emergency_stop != 0U) {
+      // Acil fren yalnizca hiz >= 20 m/dk iken 5 ms beklemeden aninda devreye girer
+      if ((myCar.emergency_stop != 0U) && (g_measured_m_per_min >= ESTOP_MIN_SPEED_MPM)) {
         Motor_Set(Motor_brake, 0U);
         applied_speed = 0U;
-        sys_status    = 1U; // SBW_SYS_ESTOP (Acil Fren)
+        sys_status    = SBW_SYS_ESTOP;
       }
 
-      // 1) Her 5 ms'de bir servo + motor + Fail-Safe kontrolu
+      // 1) Her 5 ms'de bir servo + motor + Fail-Safe + ariza bitmask kontrolu
       if ((now - last_servo_tick) >= Servo_Period_ms) {
         last_servo_tick = now;
 
@@ -153,32 +160,54 @@ int main(void)
         // Zamani kopyadan sonra oku: araya giren yeni paket (now - tick) farkini eksiye dusurup sahte Fail-Safe yapmasin
         now = HAL_GetTick();
 
-        // Direksiyon servosunu hedef aciya yumusakca yaklastir ve anlik aciyi kaydet
-        current_angle = Smooth_Servo(local_car.steering_angle);
+        uint8_t speed_mpm    = g_measured_m_per_min;
+        uint8_t kit1_timeout = (local_car.kit1_rx_valid == 0U) ||
+                               ((now - local_car.last_rx_kit1_tick) >= FailSafe_Timeout_ms);
+        uint8_t kit3_timeout = (local_car.kit3_rx_valid == 0U) ||
+                               ((now - local_car.last_rx_kit3_tick) >= FailSafe_Timeout_ms);
 
-        // Acil fren aktifse motoru aninda durdur, 200 ms paket gelmediyse Fail-Safe'e gec, degilse sur
-        if (local_car.emergency_stop != 0U) {
+        // Hiz-duyarli lineer direksiyon hassasiyeti ile servoyu hedef aciya yumusakca yaklastir
+        current_angle = Smooth_Servo(local_car.steering_angle, speed_mpm);
+
+        // Acil fren yalnizca speed >= 20 m/dk iken aktif, 200 ms paket gelmediyse Fail-Safe'e gec, degilse sur
+        if ((local_car.emergency_stop != 0U) && (speed_mpm >= ESTOP_MIN_SPEED_MPM)) {
           Motor_Set(Motor_brake, 0U);
           applied_speed = 0U;
-          sys_status    = 1U; // SBW_SYS_ESTOP (Acil Fren)
-        } else if (((now - local_car.last_rx_kit1_tick) >= FailSafe_Timeout_ms) ||
-                   ((now - local_car.last_rx_kit3_tick) >= FailSafe_Timeout_ms)) {
+          sys_status    = SBW_SYS_ESTOP;
+        } else if (kit1_timeout || kit3_timeout) {
           Motor_Set(Motor_stop, 0U);
           applied_speed = 0U;
-          sys_status    = 2U; // SBW_SYS_FAILSAFE (200 ms paket gelmedi)
+          sys_status    = SBW_SYS_FAILSAFE;
         } else {
           Motor_Set((MotorState_t)local_car.direction, local_car.gas);
-          if (local_car.direction == Motor_stop) {
-            applied_speed = 0U;
-          } else {
+          if ((local_car.direction == Motor_forward) || (local_car.direction == Motor_reverse)) {
             // Motor_max %50 sinirli oldugu icin gercek uygulanan guc gazin yarisidir
             applied_speed = (uint8_t)(local_car.gas / 2U);
+          } else {
+            applied_speed = 0U;
           }
-          sys_status = 0U; // SBW_SYS_NORMAL
+          sys_status = SBW_SYS_NORMAL;
         }
+
+        // Kit 4 LCD sari ariza bitmaski (Bit 0: Direksiyon, Bit 1: Gaz/Hiz, Bit 3: Servo)
+        uint8_t new_faults = 0U;
+        if (kit1_timeout || ((local_car.kit1_flags & SBW_CMD_FLAG_SENSOR_FAULT) != 0U)) {
+          new_faults |= (uint8_t)(KIT2_FAULT_BIT_STEERING | KIT2_FAULT_BIT_THROTTLE);
+        }
+        if (speed_sensor_fault != 0U) {
+          new_faults |= KIT2_FAULT_BIT_THROTTLE;
+        }
+        if (!Actuators_IsServoHealthy()) {
+          new_faults |= KIT2_FAULT_BIT_SERVO;
+        }
+        if (kit3_timeout) {
+          new_faults |= SBW_FAULT_BUS_WARN;
+        }
+        fault_flags   = (uint8_t)(new_faults | g_test_fault_mask);
+        g_fault_flags = fault_flags;
       }
 
-      // 2) Her 500 ms'de bir LM393 darbe sayisindan RPM ve km/h hesapla
+      // 2) Her 500 ms'de bir LM393 darbe sayisindan tam sayi RPM ve m/dk hesapla (float yok)
       if ((now - last_speed_tick) >= SPEED_CALC_PERIOD_MS) {
         uint32_t elapsed_ms = now - last_speed_tick;
         last_speed_tick = now;
@@ -189,23 +218,36 @@ int main(void)
         g_speed_pulse_count = 0U;
         __set_PRIMASK(primask);
 
-        /* RPM = (darbe / delik_sayisi) * (60000 / gecen_sure_ms) */
-        uint32_t rpm = (pulses * 60000U) / (SPEED_DISK_SLOTS * elapsed_ms);
-        g_measured_rpm = rpm;
+        uint32_t denom = SPEED_DISK_SLOTS * elapsed_ms;
+        /* RPM = (darbe * 60000) / (delik_sayisi * gecen_sure_ms) */
+        g_measured_rpm = (pulses * 60000U) / denom;
 
-        /* km/h = RPM * (pi * cap_m) * (60 / 1000) */
-        float kmh_f = (float)rpm * 3.1415926f * WHEEL_DIAMETER_M * 0.06f;
-        if (kmh_f > 255.0f) {
-          kmh_f = 255.0f;
+        /* m/dk = RPM * (pi * 0.065 m) = (darbe * 6 * 2042) / (delik_sayisi * gecen_sure_ms) */
+        uint32_t m_per_min = ((pulses * 6U * WHEEL_CIRCUM_MM_X10) + (denom / 2U)) / denom;
+        if (m_per_min > 255U) {
+          m_per_min = 255U;
         }
-        g_measured_kmh = (uint8_t)(kmh_f + 0.5f);
+        g_measured_m_per_min = (uint8_t)m_per_min;
+
+        /* Motor aktif surulurken 1.5 sn boyunca 0 darbe gelirse hiz sensoru kopuk/arizali */
+        if ((applied_speed >= 10U) && (pulses == 0U)) {
+          if (speed_stall_cnt < SPEED_SENSOR_STALL_TICKS) {
+            speed_stall_cnt++;
+          }
+          if (speed_stall_cnt >= SPEED_SENSOR_STALL_TICKS) {
+            speed_sensor_fault = 1U;
+          }
+        } else {
+          speed_stall_cnt    = 0U;
+          speed_sensor_fault = 0U;
+        }
       }
 
-      // 3) Her 50 ms'de bir UART5 telemetri yayini (0x20, 0x21 ve 100 ms'de bir 0x30)
+      // 3) Her 50 ms'de bir UART5 telemetri yayini (0x20, 0x21 ve 100 ms'de bir 0x30 + 0x10)
       if ((now - last_tx_tick) >= Telemetry_Period_ms) {
         last_tx_tick = now;
         UartComm_SendTestPacket();
-        UartComm_SendTelemetry(applied_speed, (uint8_t)g_measured_kmh, current_angle, sys_status);
+        UartComm_SendTelemetry(applied_speed, g_measured_m_per_min, current_angle, sys_status, fault_flags);
       }
     }
   /* USER CODE END 3 */

@@ -78,6 +78,12 @@ typedef struct
     uint8_t  prev_dbg_rec;
     uint32_t last_dbg_tick;
 
+    // --- Ariza Renklendirme (fault_flags) ---
+    uint8_t  fault_flags;
+    uint16_t prev_speed_color;
+    uint16_t prev_steer_color;
+    uint16_t prev_wheel_color;
+
     uint32_t last_anim_tick;
 } dashboard_State;
 
@@ -139,7 +145,8 @@ static uint8_t IsPolygonChanged(const Point2D_t *a, const Point2D_t *b, uint8_t 
     return 0;
 }
 
-static void UpdatePolygonDiff(const Point2D_t *prev, const Point2D_t *curr, uint8_t count, uint8_t erase_prev)
+static void UpdatePolygonDiff(const Point2D_t *prev, const Point2D_t *curr, uint8_t count,
+                              uint8_t erase_prev, uint16_t color, uint8_t force_redraw)
 {
     if (erase_prev)
     {
@@ -158,12 +165,12 @@ static void UpdatePolygonDiff(const Point2D_t *prev, const Point2D_t *curr, uint
     for (uint8_t i = 0; i < count; i++)
     {
         uint8_t next = (uint8_t)((i + 1U) % count);
-        if (!erase_prev ||
+        if (!erase_prev || force_redraw ||
             prev[i].x != curr[i].x || prev[i].y != curr[i].y ||
             prev[next].x != curr[next].x || prev[next].y != curr[next].y)
         {
             ST7735_DrawLine((uint16_t)curr[i].x, (uint16_t)curr[i].y,
-                            (uint16_t)curr[next].x, (uint16_t)curr[next].y, ST7735_WHITE);
+                            (uint16_t)curr[next].x, (uint16_t)curr[next].y, color);
         }
     }
 }
@@ -178,7 +185,8 @@ static void DrawDegreeSymbol(uint16_t x, uint16_t y, uint16_t color)
 }
 
 // 3 basamakli isaretli aci metni: "+180", " -45", "   0"
-static void UpdateSigned3DigitText(int16_t angle, uint16_t x0, uint16_t y0, char prev_buf[4])
+static void UpdateSigned3DigitText(int16_t angle, uint16_t x0, uint16_t y0, char prev_buf[4],
+                                   uint16_t color, uint8_t force_redraw)
 {
     char buf[4];
     uint16_t abs_val = (angle < 0) ? (uint16_t)(-angle) : (uint16_t)angle;
@@ -208,16 +216,17 @@ static void UpdateSigned3DigitText(int16_t angle, uint16_t x0, uint16_t y0, char
 
     for (uint8_t i = 0; i < 4; i++)
     {
-        if (buf[i] != prev_buf[i])
+        if (force_redraw || buf[i] != prev_buf[i])
         {
-            ST7735_DrawChar(x0 + (uint16_t)i * 6U, y0, buf[i], ST7735_WHITE, ST7735_BLACK, 1);
+            ST7735_DrawChar(x0 + (uint16_t)i * 6U, y0, buf[i], color, ST7735_BLACK, 1);
             prev_buf[i] = buf[i];
         }
     }
 }
 
 // 2 basamakli isaretli aci metni: "+35", "-30", "  0"
-static void UpdateSigned2DigitText(int16_t angle, uint16_t x0, uint16_t y0, char prev_buf[3])
+static void UpdateSigned2DigitText(int16_t angle, uint16_t x0, uint16_t y0, char prev_buf[3],
+                                   uint16_t color, uint8_t force_redraw)
 {
     char buf[3];
     uint16_t abs_val = (angle < 0) ? (uint16_t)(-angle) : (uint16_t)angle;
@@ -238,15 +247,25 @@ static void UpdateSigned2DigitText(int16_t angle, uint16_t x0, uint16_t y0, char
 
     for (uint8_t i = 0; i < 3; i++)
     {
-        if (buf[i] != prev_buf[i])
+        if (force_redraw || buf[i] != prev_buf[i])
         {
-            ST7735_DrawChar(x0 + (uint16_t)i * 6U, y0, buf[i], ST7735_WHITE, ST7735_BLACK, 1);
+            ST7735_DrawChar(x0 + (uint16_t)i * 6U, y0, buf[i], color, ST7735_BLACK, 1);
             prev_buf[i] = buf[i];
         }
     }
 }
 
-static void RenderSteeringYoke(float angle_deg, uint8_t erase_prev)
+static void DrawSpeedometerStatic(uint16_t color)
+{
+    ST7735_DrawArc(60, 40, 47, 39, 30, -210, color);
+    ST7735_DrawChar(75, 5, 'm', color, ST7735_BLACK, 1);
+    ST7735_DrawChar(80, 5, '/', color, ST7735_BLACK, 1);
+    ST7735_DrawChar(85, 5, 'd', color, ST7735_BLACK, 1);
+    ST7735_DrawChar(90, 5, 'k', color, ST7735_BLACK, 1);
+    ST7735_DrawSpeedLines(160, 47, 39, -210, 30, 60, 40, color, ST7735_BLACK);
+}
+
+static void RenderSteeringYoke(float angle_deg, uint8_t erase_prev, uint16_t color, uint8_t force_redraw)
 {
     Point2D_t curr_outer[YOKE_OUTER_CNT];
     Point2D_t curr_hole_r[YOKE_HOLE_CNT];
@@ -264,13 +283,13 @@ static void RenderSteeringYoke(float angle_deg, uint8_t erase_prev)
     TransformPolygon(yoke_hub_model,    curr_hub,    YOKE_HUB_CNT,   YOKE_CX, YOKE_CY, s, c);
 
     // Direksiyon altindaki aci yazisi (x=122..145) + derece isareti (sag ust: y=123)
-    UpdateSigned3DigitText((int16_t)roundf(angle_deg), 122, 119, dash.prev_steer_str);
-    if (!erase_prev)
+    UpdateSigned3DigitText((int16_t)roundf(angle_deg), 122, 119, dash.prev_steer_str, color, force_redraw);
+    if (!erase_prev || force_redraw)
     {
-        DrawDegreeSymbol(146, 123, ST7735_WHITE);
+        DrawDegreeSymbol(146, 123, color);
     }
 
-    if (erase_prev &&
+    if (erase_prev && !force_redraw &&
         !IsPolygonChanged(dash.prev_outer,  curr_outer,  YOKE_OUTER_CNT) &&
         !IsPolygonChanged(dash.prev_hole_r, curr_hole_r, YOKE_HOLE_CNT) &&
         !IsPolygonChanged(dash.prev_hole_l, curr_hole_l, YOKE_HOLE_CNT) &&
@@ -279,10 +298,10 @@ static void RenderSteeringYoke(float angle_deg, uint8_t erase_prev)
         return;
     }
 
-    UpdatePolygonDiff(dash.prev_outer,  curr_outer,  YOKE_OUTER_CNT, erase_prev);
-    UpdatePolygonDiff(dash.prev_hole_r, curr_hole_r, YOKE_HOLE_CNT,  erase_prev);
-    UpdatePolygonDiff(dash.prev_hole_l, curr_hole_l, YOKE_HOLE_CNT,  erase_prev);
-    UpdatePolygonDiff(dash.prev_hub,    curr_hub,    YOKE_HUB_CNT,   erase_prev);
+    UpdatePolygonDiff(dash.prev_outer,  curr_outer,  YOKE_OUTER_CNT, erase_prev, color, force_redraw);
+    UpdatePolygonDiff(dash.prev_hole_r, curr_hole_r, YOKE_HOLE_CNT,  erase_prev, color, force_redraw);
+    UpdatePolygonDiff(dash.prev_hole_l, curr_hole_l, YOKE_HOLE_CNT,  erase_prev, color, force_redraw);
+    UpdatePolygonDiff(dash.prev_hub,    curr_hub,    YOKE_HUB_CNT,   erase_prev, color, force_redraw);
 
     for (uint8_t i = 0; i < YOKE_OUTER_CNT; i++) dash.prev_outer[i]  = curr_outer[i];
     for (uint8_t i = 0; i < YOKE_HOLE_CNT;  i++) dash.prev_hole_r[i] = curr_hole_r[i];
@@ -292,7 +311,7 @@ static void RenderSteeringYoke(float angle_deg, uint8_t erase_prev)
     dash.yoke_initialized = 1;
 }
 
-static void RenderWheels(float left_deg, float right_deg, uint8_t erase_prev)
+static void RenderWheels(float left_deg, float right_deg, uint8_t erase_prev, uint16_t color, uint8_t force_redraw)
 {
     Point2D_t curr_l[WHEEL_POLY_CNT];
     Point2D_t curr_r[WHEEL_POLY_CNT];
@@ -305,16 +324,16 @@ static void RenderWheels(float left_deg, float right_deg, uint8_t erase_prev)
     TransformPolygon(wheel_model, curr_r, WHEEL_POLY_CNT, WHEEL_R_CX, WHEEL_CY, sinf(rad_r), cosf(rad_r));
 
     // Tekerleklerin altindaki aci yazilari ve sag ust derece isaretleri (sag ust: y=34)
-    UpdateSigned2DigitText((int16_t)roundf(left_deg),  120, 30, dash.prev_wheel_l_str);
-    UpdateSigned2DigitText((int16_t)roundf(right_deg), 140, 30, dash.prev_wheel_r_str);
-    if (!erase_prev)
+    UpdateSigned2DigitText((int16_t)roundf(left_deg),  120, 30, dash.prev_wheel_l_str, color, force_redraw);
+    UpdateSigned2DigitText((int16_t)roundf(right_deg), 140, 30, dash.prev_wheel_r_str, color, force_redraw);
+    if (!erase_prev || force_redraw)
     {
-        DrawDegreeSymbol(137, 34, ST7735_WHITE);
-        DrawDegreeSymbol(157, 34, ST7735_WHITE);
+        DrawDegreeSymbol(137, 34, color);
+        DrawDegreeSymbol(157, 34, color);
     }
 
-    uint8_t changed_l = !erase_prev || IsPolygonChanged(dash.prev_wheel_l, curr_l, WHEEL_POLY_CNT);
-    uint8_t changed_r = !erase_prev || IsPolygonChanged(dash.prev_wheel_r, curr_r, WHEEL_POLY_CNT);
+    uint8_t changed_l = !erase_prev || force_redraw || IsPolygonChanged(dash.prev_wheel_l, curr_l, WHEEL_POLY_CNT);
+    uint8_t changed_r = !erase_prev || force_redraw || IsPolygonChanged(dash.prev_wheel_r, curr_r, WHEEL_POLY_CNT);
 
     if (!changed_l && !changed_r)
     {
@@ -323,19 +342,19 @@ static void RenderWheels(float left_deg, float right_deg, uint8_t erase_prev)
 
     if (changed_l)
     {
-        UpdatePolygonDiff(dash.prev_wheel_l, curr_l, WHEEL_POLY_CNT, erase_prev);
+        UpdatePolygonDiff(dash.prev_wheel_l, curr_l, WHEEL_POLY_CNT, erase_prev, color, force_redraw);
         for (uint8_t i = 0; i < WHEEL_POLY_CNT; i++) dash.prev_wheel_l[i] = curr_l[i];
     }
 
     if (changed_r)
     {
-        UpdatePolygonDiff(dash.prev_wheel_r, curr_r, WHEEL_POLY_CNT, erase_prev);
+        UpdatePolygonDiff(dash.prev_wheel_r, curr_r, WHEEL_POLY_CNT, erase_prev, color, force_redraw);
         for (uint8_t i = 0; i < WHEEL_POLY_CNT; i++) dash.prev_wheel_r[i] = curr_r[i];
     }
 
-    if (!erase_prev)
+    if (!erase_prev || force_redraw)
     {
-        ST7735_DrawLine(137, WHEEL_CY, 143, WHEEL_CY, ST7735_WHITE);
+        ST7735_DrawLine(137, WHEEL_CY, 143, WHEEL_CY, color);
     }
 
     dash.wheels_initialized = 1;
@@ -345,22 +364,21 @@ void dashboard_Init(void)
 {
     ST7735_Init();
 
-    dash.prev_needle_x = 35;
-    dash.prev_needle_y = 25;
+    dash.prev_needle_x    = 35;
+    dash.prev_needle_y    = 25;
+    dash.fault_flags      = 0U;
+    dash.prev_speed_color = ST7735_WHITE;
+    dash.prev_steer_color = ST7735_WHITE;
+    dash.prev_wheel_color = ST7735_WHITE;
 
-    // Hiz kadrani
-    ST7735_DrawArc(60, 40, 47, 39, 30, -210, ST7735_WHITE);
+    // Hiz kadrani (m/dk)
+    DrawSpeedometerStatic(ST7735_WHITE);
     ST7735_DrawLine(60, 40, 35, 25, ST7735_WHITE);
     ST7735_DrawChar(62, 5, '0', ST7735_WHITE, ST7735_BLACK, 2);
-    ST7735_DrawChar(75, 5, 'k', ST7735_WHITE, ST7735_BLACK, 1);
-    ST7735_DrawChar(80, 5, 'm', ST7735_WHITE, ST7735_BLACK, 1);
-    ST7735_DrawChar(85, 5, '/', ST7735_WHITE, ST7735_BLACK, 1);
-    ST7735_DrawChar(90, 5, 'h', ST7735_WHITE, ST7735_BLACK, 1);
-    ST7735_DrawSpeedLines(160, 47, 39, -210, 30, 60, 40, ST7735_WHITE, ST7735_BLACK);
 
     // Direksiyon ve Tekerlek baslangic cizimleri (0 derece)
-    RenderSteeringYoke(0.0f, 0);
-    RenderWheels(0.0f, 0.0f, 0);
+    RenderSteeringYoke(0.0f, 0, ST7735_WHITE, 1U);
+    RenderWheels(0.0f, 0.0f, 0, ST7735_WHITE, 1U);
 
     dash.prev_dbg_rx    = 0xFFFFFFFFU;
     dash.prev_dbg_flags = 0xFFU;
@@ -369,8 +387,17 @@ void dashboard_Init(void)
 
 static void dashboard_UpdateSpeed(void)
 {
-    uint16_t target = dash.target_speed;
-    if (dash.displayed_speed != (float)target || dash.speed_flag == 1)
+    uint16_t target        = dash.target_speed;
+    uint16_t color         = ((dash.fault_flags & DASH_FAULT_THROTTLE) != 0U) ? ST7735_YELLOW : ST7735_WHITE;
+    uint8_t  color_changed = (color != dash.prev_speed_color) ? 1U : 0U;
+
+    if (color_changed)
+    {
+        DrawSpeedometerStatic(color);
+        dash.prev_speed_color = color;
+    }
+
+    if (dash.displayed_speed != (float)target || dash.speed_flag == 1 || color_changed)
     {
         dash.speed_flag = 0;
         float diff = (float)target - dash.displayed_speed;
@@ -391,9 +418,13 @@ static void dashboard_UpdateSpeed(void)
         if (x0 != dash.prev_needle_x || y0 != dash.prev_needle_y)
         {
             ST7735_DrawLine(dash.prev_needle_x, dash.prev_needle_y, 60, 40, ST7735_BLACK);
-            ST7735_DrawLine(x0, y0, 60, 40, ST7735_WHITE);
+            ST7735_DrawLine(x0, y0, 60, 40, color);
             dash.prev_needle_x = x0;
             dash.prev_needle_y = y0;
+        }
+        else if (color_changed)
+        {
+            ST7735_DrawLine(x0, y0, 60, 40, color);
         }
 
         uint16_t int_speed = (uint16_t)(dash.displayed_speed + 0.5f);
@@ -405,9 +436,9 @@ static void dashboard_UpdateSpeed(void)
 
         for (uint8_t i = 0; i < 3; i++)
         {
-            if (current_digits[i] != dash.prev_digits[i])
+            if (color_changed || current_digits[i] != dash.prev_digits[i])
             {
-                ST7735_DrawChar(38 + i * 12, 5, current_digits[i], ST7735_WHITE, ST7735_BLACK, 2);
+                ST7735_DrawChar(38 + i * 12, 5, current_digits[i], color, ST7735_BLACK, 2);
                 dash.prev_digits[i] = current_digits[i];
             }
         }
@@ -416,8 +447,11 @@ static void dashboard_UpdateSpeed(void)
 
 static void dashboard_UpdateSteering(void)
 {
-    int16_t target = dash.target_angle;
-    if (dash.displayed_angle != (float)target || dash.angle_flag == 1)
+    int16_t  target        = dash.target_angle;
+    uint16_t color         = ((dash.fault_flags & DASH_FAULT_STEERING) != 0U) ? ST7735_YELLOW : ST7735_WHITE;
+    uint8_t  color_changed = (color != dash.prev_steer_color) ? 1U : 0U;
+
+    if (dash.displayed_angle != (float)target || dash.angle_flag == 1 || color_changed)
     {
         dash.angle_flag = 0;
         float diff = (float)target - dash.displayed_angle;
@@ -431,18 +465,22 @@ static void dashboard_UpdateSteering(void)
             dash.displayed_angle += diff * 0.25f;
         }
 
-        RenderSteeringYoke(dash.displayed_angle, dash.yoke_initialized);
+        RenderSteeringYoke(dash.displayed_angle, dash.yoke_initialized, color, color_changed);
+        dash.prev_steer_color = color;
     }
 }
 
 static void dashboard_UpdateWheels(void)
 {
-    int16_t target_l = dash.target_wheel_l;
-    int16_t target_r = dash.target_wheel_r;
+    int16_t  target_l      = dash.target_wheel_l;
+    int16_t  target_r      = dash.target_wheel_r;
+    uint16_t color         = ((dash.fault_flags & DASH_FAULT_SERVO) != 0U) ? ST7735_YELLOW : ST7735_WHITE;
+    uint8_t  color_changed = (color != dash.prev_wheel_color) ? 1U : 0U;
 
     if (dash.displayed_wheel_l != (float)target_l ||
         dash.displayed_wheel_r != (float)target_r ||
-        dash.wheel_flag == 1)
+        dash.wheel_flag == 1 ||
+        color_changed)
     {
         dash.wheel_flag = 0;
 
@@ -454,7 +492,8 @@ static void dashboard_UpdateWheels(void)
         if (diff_r > -0.5f && diff_r < 0.5f) dash.displayed_wheel_r = (float)target_r;
         else                                 dash.displayed_wheel_r += diff_r * 0.25f;
 
-        RenderWheels(dash.displayed_wheel_l, dash.displayed_wheel_r, dash.wheels_initialized);
+        RenderWheels(dash.displayed_wheel_l, dash.displayed_wheel_r, dash.wheels_initialized, color, color_changed);
+        dash.prev_wheel_color = color;
     }
 }
 
@@ -494,6 +533,11 @@ void dashboard_SetWheelAngles(int16_t left_angle, int16_t right_angle)
         dash.target_wheel_r = right_angle;
         dash.wheel_flag = 1;
     }
+}
+
+void dashboard_SetFaultFlags(uint8_t fault_flags)
+{
+    dash.fault_flags = fault_flags;
 }
 
 void dashboard_SetCanDebug(uint32_t rx_count, uint8_t bus_off, uint8_t err_warn, uint8_t rec)

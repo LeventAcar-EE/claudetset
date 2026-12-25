@@ -58,7 +58,7 @@ void SystemClock_Config(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 /* ===================== TEST VE GUVENLIK AYARLARI ===================== */
-#define HOME_TEST_MODE       1U  // 1: Evde test (USART2 PC log + Live Expressions), 0: Arac uzeri (Sadece Kit 2)
+#define HOME_TEST_MODE       0U  // 1: Evde test (USART2 PC log + Live Expressions), 0: Arac uzeri (Sadece Kit 2)
 #define SIMULATE_SENSOR      0U  // 1: HC-SR04 takili degilken test_distance_cm ile simule et, 0: Gercek sensor
 
 #define DANGER_DIST_CM       20U // 20 cm ve alti -> Acil Fren + Buzzer
@@ -231,8 +231,8 @@ int main(void)
 	        missed_echo_cnt = 0U;
 	        g_sensor_fault  = 0U;
 
-	        /* Ardisik 2 ham olcum <= DANGER_DIST_CM ise 5'li ortalamayi beklemeden acil fren */
-	        if ((dist > 0U) && (dist <= DANGER_DIST_CM)) {
+	        /* Ardisik 2 ham olcum <= DANGER_DIST_CM ise (<1 cm / dist==0 dahil) ortalamayi beklemeden acil fren */
+	        if (dist <= DANGER_DIST_CM) {
 	          if (danger_hit_cnt < FAST_ESTOP_HITS) {
 	            danger_hit_cnt++;
 	          }
@@ -274,10 +274,10 @@ int main(void)
 	        HCSR04_Trigger();
 	  #endif
 
-	        /* Sensor arizasi, ardisik 2 ham tehlike veya filtrelenmis <= 20 cm -> Acil Fren */
+	        /* Sensor arizasi, ardisik 2 ham tehlike veya filtrelenmis <= 20 cm (0 cm dahil) -> Acil Fren */
 	        if ((g_sensor_fault != 0U) ||
 	            (danger_hit_cnt >= FAST_ESTOP_HITS) ||
-	            ((g_distance_cm > 0U) && (g_distance_cm <= DANGER_DIST_CM))) {
+	            (g_distance_cm <= DANGER_DIST_CM)) {
 	          g_emergency_stop = 1U;
 	        } else {
 	          g_emergency_stop = 0U;
